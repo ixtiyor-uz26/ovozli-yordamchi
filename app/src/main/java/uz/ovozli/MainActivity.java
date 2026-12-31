@@ -7,15 +7,12 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
-import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.provider.ContactsContract;
-import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.text.InputType;
@@ -28,17 +25,14 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 
 public class MainActivity extends Activity {
 
     private static final int REQ_SPEECH = 1;
     private static final int REQ_PERMS = 2;
-    private static final String PREFS = "ovozli";
-    private static final String KEY_PEOPLE = "people"; // "nom|raqam" qatorlari
 
     private static final int GREEN = Color.parseColor("#0d6b56");
     private static final int GREEN_LIGHT = Color.parseColor("#e6f2ef");
@@ -46,13 +40,18 @@ public class MainActivity extends Activity {
     private TextView status;
     private TextView heard;
     private LinearLayout peopleBox;
-    private String pendingNumber = null;
+    private Actions actions;
+    private Button jarvis;
+    private TextView sens;
+    private boolean jarvisWasOn = false;
+    private final Runnable tick = this::refresh;
 
     // ===================== Ekran =====================
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        actions = new Actions(this);
         getWindow().setStatusBarColor(GREEN);
 
         ScrollView scroll = new ScrollView(this);
@@ -88,8 +87,18 @@ public class MainActivity extends Activity {
         heard.setGravity(Gravity.CENTER);
         root.addView(heard);
 
+        jarvis = button("Jarvisni yoqish");
+        jarvis.setOnClickListener(v -> toggleJarvis());
+        root.addView(jarvis);
+        sens = text("", 14, false, Color.GRAY);
+        sens.setGravity(Gravity.CENTER);
+        sens.setPadding(0, dp(12), 0, dp(12));
+        sens.setOnClickListener(v -> nextSensitivity());
+        root.addView(sens);
+        root.addView(text("Yoqilgach, «Hey Jarvis» deng, signalni kutib buyruqni ayting. Ilova yopiq bo'lsa ham eshitadi.", 14, false, Color.DKGRAY));
+
         root.addView(section("Masalan:"));
-        root.addView(text("• «Onamga telefon qil»\n• «Dadamga qo'ng'iroq qil»\n• «YouTube'dan Shoxrux qo'shig'ini qo'y»\n• «Musiqa qo'y»\n• «Telegramga kir»\n• «Instagramni och»", 15, false, Color.DKGRAY));
+        root.addView(text("• «Onamga telefon qil»\n• «Dadamga qo'ng'iroq qil»\n• «YouTube'dan Shoxrux qo'shig'ini qo'y»\n• «Musiqa qo'y»\n• «Telegramga kir»\n• «Instagramni och»\n• «Soat necha?»\n• «Fonarni yoq»\n• «Jarvis, uxla» (o'chadi)", 15, false, Color.DKGRAY));
 
         root.addView(section("Yaqinlarim (tez qo'ng'iroq uchun)"));
         root.addView(text("Nom va raqam qo'shing. «Onam» deb saqlasangiz, «onamga», «oyimga» desangiz ham tushunadi. O'chirish uchun ustiga bosib turing.", 13, false, Color.GRAY));
@@ -107,16 +116,16 @@ public class MainActivity extends Activity {
             String n = name.getText().toString().trim();
             String p = phone.getText().toString().trim();
             if (n.isEmpty() || p.isEmpty()) { toast("Nom va raqamni yozing"); return; }
-            List<String[]> list = people();
+            List<String[]> list = actions.people();
             list.add(new String[]{n, p});
-            savePeople(list);
+            actions.savePeople(list);
             name.setText("");
             phone.setText("");
             renderPeople();
         });
 
         root.addView(section("Ruxsatlar"));
-        Button perms = button("Qo'ng'iroq va kontaktlarga ruxsat berish");
+        Button perms = button("Kerakli ruxsatlarni berish");
         root.addView(perms);
         perms.setOnClickListener(v -> askPerms());
 
@@ -125,12 +134,16 @@ public class MainActivity extends Activity {
         askPerms();
 
         // Ilova ochilishi bilan darhol tinglay boshlaydi
-        if (b == null) mic.postDelayed(this::listen, 400);
+        if (b == null && !JarvisService.running && missingPerms().isEmpty()) mic.postDelayed(this::listen, 400);
     }
 
     // ===================== Ovozni tanish =====================
 
     private void listen() {
+        if (JarvisService.running) {
+            startService(new Intent(this, JarvisService.class).setAction(JarvisService.ACTION_LISTEN));
+            return;
+        }
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uz-UZ");
@@ -153,192 +166,72 @@ public class MainActivity extends Activity {
         ArrayList<String> results = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
         if (results == null || results.isEmpty()) { status.setText("Eshitmadim. Qaytadan bosing."); return; }
 
-        // Bir nechta variantdan birinchi tushunarlisini olamiz
-        CommandParser.Command cmd = null;
-        String said = results.get(0);
-        for (String r : results) {
-            CommandParser.Command c = CommandParser.parse(r);
-            if (c.type != CommandParser.Type.UNKNOWN) { cmd = c; said = r; break; }
+        CommandParser.Command cmd = CommandParser.best(results);
+        heard.setText("«" + results.get(0) + "»");
+        Actions.Result r = actions.prepare(cmd);
+        status.setText(r.say);
+        if (r.intent != null) {
+            try { startActivity(r.intent); } catch (Exception e) { status.setText("Ochilmadi."); }
         }
-        heard.setText("«" + said + "»");
-        if (cmd == null) {
-            status.setText("Tushunmadim. Masalan: «Onamga telefon qil» deb ayting.");
+    }
+
+    // ===================== Jarvis rejimi =====================
+
+    private void toggleJarvis() {
+        Intent i = new Intent(this, JarvisService.class);
+        if (JarvisService.running) { stopService(i); return; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            toast("Avval mikrofonga ruxsat bering");
+            askPerms();
             return;
         }
-        run(cmd);
-    }
-
-    private void run(CommandParser.Command c) {
-        switch (c.type) {
-            case CALL: call(c.arg); break;
-            case YOUTUBE: youtube(c.arg); break;
-            case OPEN: openApp(c.arg); break;
-            default: status.setText("Tushunmadim.");
-        }
-    }
-
-    // ===================== 1) Qo'ng'iroq =====================
-
-    private void call(String who) {
-        if (who == null || who.trim().isEmpty()) { status.setText("Kimga qo'ng'iroq qilay?"); return; }
-        String number = findInPeople(who);
-        String shown = who;
-        if (number == null) {
-            String[] c = findInContacts(who);
-            if (c != null) { shown = c[0]; number = c[1]; }
-        }
-        if (number == null) {
-            status.setText("«" + who + "» topilmadi. Pastdagi «Yaqinlarim»ga qo'shing.");
+        if (!Settings.canDrawOverlays(this)) {
+            new AlertDialog.Builder(this)
+                    .setMessage("Jarvis boshqa ilovalarni o'zi ocha olishi uchun bitta ruxsat kerak. Keyingi oynada «Ovozli yordamchi»ni topib, ruxsatni yoqing va orqaga qayting.")
+                    .setPositiveButton("Ochish", (d, w) -> startActivity(new Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))))
+                    .show();
             return;
         }
-        status.setText(shown + "ga qo'ng'iroq qilinyapti...");
-        dial(number);
+        startForegroundService(i);
     }
 
-    private void dial(String number) {
-        Uri u = Uri.parse("tel:" + number.replace(" ", ""));
-        if (checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-            try { startActivity(new Intent(Intent.ACTION_CALL, u)); return; } catch (Exception ignored) { }
+    private void refresh() {
+        boolean on = JarvisService.running;
+        jarvis.setText(on ? "Jarvisni o'chirish" : "Jarvisni yoqish");
+        if (on) {
+            status.setText(JarvisService.state);
+            heard.setText(JarvisService.lastHeard);
+        } else if (jarvisWasOn) {
+            status.setText("Jarvis o'chirilgan");
         }
-        // Ruxsat bo'lmasa: raqam terilgan oyna ochiladi, faqat yashil tugmani bosasiz
-        startActivity(new Intent(Intent.ACTION_DIAL, u));
+        jarvisWasOn = on;
+        float t = getSharedPreferences(Actions.PREFS, MODE_PRIVATE).getFloat(JarvisService.KEY_THRESHOLD, 0.5f);
+        String level = t < 0.4f ? "yuqori" : t > 0.6f ? "past" : "o'rta";
+        sens.setText("Sezgirlik: " + level + " (o'zgartirish uchun bosing)"
+                + (on ? "\nOxirgi eshitilgani: " + Math.round(JarvisService.lastScore * 100) + "%, kerak: " + Math.round(t * 100) + "%" : ""));
+        jarvis.removeCallbacks(tick);
+        jarvis.postDelayed(tick, 400);
     }
 
-    private String findInPeople(String who) {
-        String want = CommandParser.canonicalKin(who);
-        for (String[] p : people()) {
-            String have = CommandParser.canonicalKin(p[0]);
-            if (have.equals(want)) return p[1];
-        }
-        for (String[] p : people()) {
-            String have = CommandParser.flat(p[0]);
-            String w = CommandParser.flat(who);
-            if (!w.isEmpty() && (have.startsWith(w) || w.startsWith(have))) return p[1];
-        }
-        return null;
+    private void nextSensitivity() {
+        SharedPreferences sp = getSharedPreferences(Actions.PREFS, MODE_PRIVATE);
+        float t = sp.getFloat(JarvisService.KEY_THRESHOLD, 0.5f);
+        sp.edit().putFloat(JarvisService.KEY_THRESHOLD, t < 0.4f ? 0.7f : t > 0.6f ? 0.5f : 0.3f).apply();
+        refresh();
     }
 
-    /** Telefon kontaktlaridan qidirish (kirill nomlar ham lotinga o'girilib solishtiriladi). */
-    private String[] findInContacts(String who) {
-        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null;
-        String want = CommandParser.flat(CommandParser.canonicalKin(who));
-        String wantRaw = CommandParser.flat(who);
-        String[] best = null;
-        int bestScore = 0;
-        try (Cursor cur = getContentResolver().query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                        ContactsContract.CommonDataKinds.Phone.NUMBER},
-                null, null, null)) {
-            if (cur == null) return null;
-            while (cur.moveToNext()) {
-                String name = cur.getString(0);
-                String num = cur.getString(1);
-                if (name == null || num == null) continue;
-                String n = CommandParser.flat(name);
-                String nk = CommandParser.flat(CommandParser.canonicalKin(name));
-                int score = 0;
-                if (n.equals(wantRaw) || nk.equals(want)) score = 3;
-                else if (n.startsWith(wantRaw) || n.startsWith(want)) score = 2;
-                else if (n.contains(wantRaw) || n.contains(want)) score = 1;
-                if (score > bestScore) { bestScore = score; best = new String[]{name, num}; }
-            }
-        } catch (Exception ignored) { }
-        return best;
-    }
+    @Override
+    protected void onResume() { super.onResume(); refresh(); }
 
-    // ===================== 2) YouTube =====================
-
-    private void youtube(String query) {
-        status.setText("YouTube: «" + query + "»");
-        try {
-            String url = "https://www.youtube.com/results?search_query=" + URLEncoder.encode(query, "UTF-8");
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            i.setPackage("com.google.android.youtube");
-            try { startActivity(i); }
-            catch (ActivityNotFoundException e) { i.setPackage(null); startActivity(i); }
-        } catch (Exception e) {
-            status.setText("YouTube ochilmadi.");
-        }
-    }
-
-    // ===================== 3) Ilovani ochish =====================
-
-    private void openApp(String name) {
-        String n = CommandParser.flat(name);
-
-        // Maxsus holatlar
-        if (n.startsWith("sozlama") || n.startsWith("nastroy")) { startActivity(new Intent(Settings.ACTION_SETTINGS)); done(name); return; }
-        if (n.startsWith("kamera") || n.startsWith("kamer")) {
-            try { startActivity(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)); done(name); return; } catch (Exception ignored) { }
-        }
-
-        String[][] known = {
-            {"telegram", "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram"},
-            {"youtube", "com.google.android.youtube"}, {"yutub", "com.google.android.youtube"},
-            {"instagram", "com.instagram.android"}, {"instagra", "com.instagram.android"},
-            {"whatsapp", "com.whatsapp"}, {"vatsap", "com.whatsapp"}, {"vatsapp", "com.whatsapp"},
-            {"olx", "uz.olx.android", "com.olx.southasia", "pl.tablica"},
-            {"click", "air.com.ssdsoftwaresolutions.clickuz"}, {"payme", "uz.dida.payme"},
-            {"yandex", "ru.yandex.taxi", "ru.yandex.searchplugin"}, {"taksi", "ru.yandex.taxi"},
-            {"chrome", "com.android.chrome"}, {"brauzer", "com.android.chrome"},
-            {"gmail", "com.google.android.gm"}, {"xarita", "com.google.android.apps.maps"},
-            {"karta", "com.google.android.apps.maps"}, {"tiktok", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill"}
-        };
-        for (String[] k : known) {
-            if (n.startsWith(k[0]) || k[0].startsWith(n)) {
-                for (int j = 1; j < k.length; j++) {
-                    Intent li = getPackageManager().getLaunchIntentForPackage(k[j]);
-                    if (li != null) { startActivity(li); done(name); return; }
-                }
-            }
-        }
-
-        // Telefondagi barcha ilovalar ichidan nomi bo'yicha qidirish
-        Intent main = new Intent(Intent.ACTION_MAIN);
-        main.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> apps = getPackageManager().queryIntentActivities(main, 0);
-        ResolveInfo best = null;
-        int bestScore = 0;
-        for (ResolveInfo ri : apps) {
-            String label = CommandParser.flat(String.valueOf(ri.loadLabel(getPackageManager())));
-            int score = 0;
-            if (label.equals(n)) score = 3;
-            else if (label.startsWith(n) || n.startsWith(label)) score = 2;
-            else if (label.contains(n)) score = 1;
-            if (score > bestScore) { bestScore = score; best = ri; }
-        }
-        if (best != null) {
-            Intent li = getPackageManager().getLaunchIntentForPackage(best.activityInfo.packageName);
-            if (li != null) { startActivity(li); done(name); return; }
-        }
-        status.setText("«" + name + "» ilovasi topilmadi.");
-    }
-
-    private void done(String name) { status.setText(name + " ochilyapti..."); }
+    @Override
+    protected void onPause() { jarvis.removeCallbacks(tick); super.onPause(); }
 
     // ===================== Yaqinlar ro'yxati =====================
 
-    private List<String[]> people() {
-        List<String[]> out = new ArrayList<>();
-        String raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_PEOPLE, "");
-        for (String line : raw.split("\n")) {
-            int i = line.indexOf('|');
-            if (i > 0) out.add(new String[]{line.substring(0, i), line.substring(i + 1)});
-        }
-        return out;
-    }
-
-    private void savePeople(List<String[]> list) {
-        StringBuilder sb = new StringBuilder();
-        for (String[] p : list) sb.append(p[0].replace("|", " ")).append('|').append(p[1]).append('\n');
-        SharedPreferences.Editor e = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
-        e.putString(KEY_PEOPLE, sb.toString()).apply();
-    }
-
     private void renderPeople() {
         peopleBox.removeAllViews();
-        List<String[]> list = people();
+        List<String[]> list = actions.people();
         if (list.isEmpty()) {
             peopleBox.addView(text("Hozircha hech kim qo'shilmagan.", 14, false, Color.GRAY));
             return;
@@ -355,14 +248,14 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = dp(8);
             peopleBox.addView(row, lp);
-            row.setOnClickListener(v -> dial(p[1]));
+            row.setOnClickListener(v -> startActivity(actions.dial(p[1], true)));
             row.setOnLongClickListener(v -> {
                 new AlertDialog.Builder(this)
                         .setMessage(p[0] + " o'chirilsinmi?")
                         .setPositiveButton("O'chirish", (d, w) -> {
-                            List<String[]> l = people();
+                            List<String[]> l = actions.people();
                             if (idx < l.size()) l.remove(idx);
-                            savePeople(l);
+                            actions.savePeople(l);
                             renderPeople();
                         })
                         .setNegativeButton("Yo'q", null)
@@ -374,12 +267,16 @@ public class MainActivity extends Activity {
 
     // ===================== Ruxsatlar =====================
 
+    private List<String> missingPerms() {
+        List<String> all = new ArrayList<>(Arrays.asList(Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.CALL_PHONE, Manifest.permission.READ_CONTACTS));
+        if (Build.VERSION.SDK_INT >= 33) all.add(Manifest.permission.POST_NOTIFICATIONS);
+        all.removeIf(p -> checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED);
+        return all;
+    }
+
     private void askPerms() {
-        List<String> need = new ArrayList<>();
-        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED)
-            need.add(Manifest.permission.CALL_PHONE);
-        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED)
-            need.add(Manifest.permission.READ_CONTACTS);
+        List<String> need = missingPerms();
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), REQ_PERMS);
     }
 

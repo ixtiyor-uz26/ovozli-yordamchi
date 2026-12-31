@@ -11,7 +11,7 @@ import java.util.Locale;
  */
 public class CommandParser {
 
-    public enum Type { CALL, YOUTUBE, OPEN, UNKNOWN }
+    public enum Type { CALL, YOUTUBE, OPEN, TIME, TORCH_ON, TORCH_OFF, STOP, UNKNOWN }
 
     public static class Command {
         public final Type type;
@@ -83,7 +83,14 @@ public class CommandParser {
 
     public static Command parse(String raw) {
         String text = normalize(raw);
-        String f = " " + flat(raw) + " ";
+        // Gap boshidagi "hey jarvis" chaqiruvini olib tashlash
+        String f = " " + flat(raw).replaceFirst("^((hey|ey|xey|hay|xay) )?(jarvis|jarviz|djarvis|djarvis) ?", "") + " ";
+
+        // 0) Qisqa buyruqlar
+        if (f.matches(" (uxla|toxta|dam ol|ozingni ochir) ")) return new Command(Type.STOP, "", text);
+        if (f.matches(".* soat (necha|nechi|nechchi|qancha).*")) return new Command(Type.TIME, "", text);
+        if (f.matches(".* (fonar|chiroq|chirog)\\w* .*"))
+            return new Command(f.matches(".* ochir\\w* .*") ? Type.TORCH_OFF : Type.TORCH_ON, "", text);
 
         // 1) Qo'ng'iroq
         for (String w : CALL_WORDS) {
@@ -119,6 +126,15 @@ public class CommandParser {
         }
 
         return new Command(Type.UNKNOWN, text, text);
+    }
+
+    /** Tanilgan variantlardan birinchi tushunarlisini tanlaydi. */
+    public static Command best(List<String> results) {
+        for (String r : results) {
+            Command c = parse(r);
+            if (c.type != Type.UNKNOWN) return c;
+        }
+        return parse(results.get(0));
     }
 
     // ---------- Yordamchi funksiyalar ----------

@@ -2,7 +2,7 @@ name: APK yig'ish
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, hey-jarvis ]
   workflow_dispatch:
 
 permissions:
@@ -29,7 +29,13 @@ jobs:
       - name: Faylni nomlash
         run: cp app/build/outputs/apk/release/app-release.apk OvozliYordamchi.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OvozliYordamchi
+          path: OvozliYordamchi.apk
+
       - name: Yuklab olish uchun joylash (Releases)
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
