@@ -9,14 +9,22 @@ import android.content.pm.ResolveInfo;
 import android.database.Cursor;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
 import android.net.Uri;
+import android.os.BatteryManager;
+import android.provider.AlarmClock;
 import android.provider.ContactsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /** Buyruqni bajarishga tayyorlaydi: nima deyish va nimani ochish kerakligini qaytaradi. */
 class Actions {
@@ -46,6 +54,92 @@ class Actions {
             case TORCH_OFF: return torch(false);
             default: return new Result("Tushunmadim.", null);
         }
+    }
+
+    /** Gemini chaqirgan funksiyalar. */
+    Result tool(String name, JSONObject a) {
+        switch (name) {
+            case "call_contact": return callTool(a.optString("name"));
+            case "open_app": return openApp(a.optString("name"));
+            case "youtube_search": return youtube(a.optString("query"));
+            case "flashlight": return torch(a.optBoolean("on"));
+            case "set_volume": {
+                AudioManager am = ctx.getSystemService(AudioManager.class);
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                int pc = Math.max(0, Math.min(100, a.optInt("percent", 50)));
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round(max * pc / 100f), AudioManager.FLAG_SHOW_UI);
+                return new Result("Ovoz " + pc + " foiz.", null);
+            }
+            case "set_alarm":
+                return new Result("Budilnik so'rovi soat ilovasiga yuborildi.", new Intent(AlarmClock.ACTION_SET_ALARM)
+                        .putExtra(AlarmClock.EXTRA_HOUR, a.optInt("hour")).putExtra(AlarmClock.EXTRA_MINUTES, a.optInt("minute"))
+                        .putExtra(AlarmClock.EXTRA_MESSAGE, a.optString("label", "Jarvis")).putExtra(AlarmClock.EXTRA_SKIP_UI, true));
+            case "set_timer":
+                return new Result("Taymer so'rovi soat ilovasiga yuborildi.", new Intent(AlarmClock.ACTION_SET_TIMER)
+                        .putExtra(AlarmClock.EXTRA_LENGTH, a.optInt("seconds", 60)).putExtra(AlarmClock.EXTRA_SKIP_UI, true));
+            case "open_map":
+                return new Result("Xarita ochildi.", new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(a.optString("place")))));
+            case "write_sms": {
+                List<String[]> m = matches(a.optString("name"));
+                if (m.size() != 1) return new Result(describe(m), null);
+                return new Result(m.get(0)[0] + " uchun SMS tayyor, yuborish tugmasini foydalanuvchi bosadi.",
+                        new Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", m.get(0)[1], null)).putExtra("sms_body", a.optString("text")));
+            }
+            case "write_telegram":
+                return new Result("Telegram ochildi, kimga yuborishni foydalanuvchi tanlaydi.",
+                        new Intent(Intent.ACTION_VIEW, Uri.parse("tg://msg?text=" + Uri.encode(a.optString("text")))));
+            case "go_home":
+                return new Result("Bosh ekran.", new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));
+            case "get_time": {
+                int bat = ctx.getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                return new Result(new SimpleDateFormat("yyyy-MM-dd EEEE HH:mm", Locale.US).format(new Date()) + ", batareya " + bat + "%", null);
+            }
+            default: return new Result("Bunday funksiya yo'q.", null);
+        }
+    }
+
+    private Result callTool(String who) {
+        List<String[]> m = matches(who);
+        if (m.size() != 1) return new Result(describe(m), null);
+        Intent i = dial(m.get(0)[1], true);
+        return Intent.ACTION_CALL.equals(i.getAction())
+                ? new Result(m.get(0)[0] + "ga qo'ng'iroq hozir boshlanadi.", i)
+                : new Result("Raqam terildi, qo'ng'iroq ruxsati yo'qligi uchun yashil tugmani foydalanuvchi bosadi.", i);
+    }
+
+    private static String describe(List<String[]> m) {
+        if (m.isEmpty()) return "Bunday kontakt topilmadi.";
+        StringBuilder sb = new StringBuilder("Bajarilmadi, bir nechta kontakt mos keldi, qaysi biri: ");
+        for (int i = 0; i < Math.min(5, m.size()); i++) sb.append(i > 0 ? ", " : "").append(m.get(i)[0]);
+        return sb.toString();
+    }
+
+    /** Eng yaxshi mos kelgan kontaktlar {nom, raqam}: aniq bittasi topilsa, ro'yxatda bitta bo'ladi. */
+    private List<String[]> matches(String who) {
+        List<String[]> out = new ArrayList<>();
+        String w = CommandParser.flat(who), kin = CommandParser.canonicalKin(who);
+        if (w.isEmpty()) return out;
+        for (String[] p : people()) if (CommandParser.canonicalKin(p[0]).equals(kin)) { out.add(p); return out; }
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return out;
+        int best = 1;
+        try (Cursor cur = ctx.getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER},
+                null, null, null)) {
+            while (cur != null && cur.moveToNext()) {
+                String name = cur.getString(0), num = cur.getString(1);
+                if (name == null || num == null) continue;
+                String n = CommandParser.flat(name);
+                int s = n.equals(w) || CommandParser.canonicalKin(name).equals(kin) ? 3 : (" " + n + " ").contains(" " + w + " ") ? 2 : n.contains(w) ? 1 : 0;
+                if (s < best) continue;
+                if (s > best) { best = s; out.clear(); }
+                boolean dup = false;
+                for (String[] o : out) dup |= sameNumber(o[1], num);
+                if (!dup) out.add(new String[]{name, num});
+            }
+        } catch (Exception ignored) { }
+        // Faqat qisman o'xshasa ham bir kishiga o'zi qo'ng'iroq qilmaydi, avval so'raydi
+        if (best == 1 && out.size() == 1) out.add(new String[]{"boshqa odam", ""});
+        return out;
     }
 
     private Result torch(boolean on) {
@@ -149,6 +243,7 @@ class Actions {
 
     private Result openApp(String name) {
         String n = CommandParser.flat(name);
+        if (n.isEmpty()) return new Result("Qaysi ilova ekanini tushunmadim.", null);
 
         // Maxsus holatlar
         if (n.startsWith("sozlama") || n.startsWith("nastroy")) return opening(name, new Intent(Settings.ACTION_SETTINGS));

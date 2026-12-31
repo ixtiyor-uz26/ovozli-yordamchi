@@ -7,6 +7,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.media.AudioFormat;
@@ -25,6 +26,9 @@ import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -34,6 +38,11 @@ public class JarvisService extends Service {
     static final String ACTION_LISTEN = "uz.ovozli.LISTEN";
     static final String ACTION_STOP = "uz.ovozli.STOP";
     static final String KEY_THRESHOLD = "threshold";
+    static final String KEY_GEMINI = "gemini_key";
+    static final String KEY_VOICE = "voice";
+    static final String KEY_ALWAYS = "always";
+    static final String[] VOICES = {"Koda", "Charon", "Orus", "Puck", "Fenrir", "Iapetus", "Algenib"}; // erkak ovozlar
+    private static final long IDLE_MS = 5 * 60 * 1000;
     private static final String CHANNEL = "jarvis";
 
     /** Ekran holatni shu yerdan o'qiydi. */
@@ -51,6 +60,11 @@ public class JarvisService extends Service {
     private volatile boolean wakeOn = false;
     private boolean busy = false;
     private Runnable afterSpeech;
+    private GeminiSession session;
+    private Orb orb;
+    private Intent afterTalk;               // Jarvis gapirib bo'lgach ochiladi (qo'ng'iroq)
+    private String userLine = "", jarvisLine = "";
+    private volatile boolean resume = false; // "Doim eshitsin": qo'ng'iroq yoki musiqadan keyin o'zi qaytadi
     private final Runnable watchdog = () -> { dropRecognizer(); reply("Eshitmadim.", null); };
 
     @Override
@@ -60,6 +74,7 @@ public class JarvisService extends Service {
     public void onCreate() {
         super.onCreate();
         actions = new Actions(this);
+        orb = new Orb(this, () -> { if (session != null) { session.stop(); talkEnded(GeminiSession.End.ASLEEP, null); } });
         tts = new TextToSpeech(this, st -> {
             if (st != TextToSpeech.SUCCESS || tts == null) return;
             // O'zbekcha ovoz bo'lmasa, eng yaqini turkcha
@@ -104,6 +119,8 @@ public class JarvisService extends Service {
         wakeOn = false;
         state = "";
         ui.removeCallbacksAndMessages(null);
+        if (session != null) { session.stop(); session = null; }
+        orb.hide();
         dropRecognizer();
         if (tts != null) { tts.shutdown(); tts = null; }
         super.onDestroy();
@@ -146,6 +163,7 @@ public class JarvisService extends Service {
         boolean hit = false;
         try (WakeWord ww = new WakeWord(this)) {
             short[] buf = new short[WakeWord.CHUNK];
+            int calm = 0;
             while (wakeOn) {
                 // Telefonda gaplashayotganda mikrofonni bo'shatamiz
                 if (am.getMode() != AudioManager.MODE_NORMAL) {
@@ -178,6 +196,9 @@ public class JarvisService extends Service {
                     if (wakeOn) Thread.sleep(500);
                     continue;
                 }
+                // "Doim eshitsin" rejimi: musiqa yoki qo'ng'iroq tugagach suhbat o'zi davom etadi
+                calm = resume && !am.isMusicActive() ? calm + 1 : 0;
+                if (calm > 40) { hit = true; break; }
                 float p = ww.feed(buf);
                 lastScore = Math.max(p, lastScore * 0.97f);
                 if (p >= threshold()) { hit = true; break; }
@@ -202,7 +223,79 @@ public class JarvisService extends Service {
         wakeOn = false;
         state = "Eshitaman, gapiring...";
         // Mikrofon to'liq bo'shashi uchun qisqa kutish
-        ui.postDelayed(this::startRecognizer, 250);
+        String key = prefs().getString(KEY_GEMINI, "");
+        ui.postDelayed(key.isEmpty() ? this::startRecognizer : () -> talk(key), 250);
+    }
+
+    private SharedPreferences prefs() { return getSharedPreferences(Actions.PREFS, MODE_PRIVATE); }
+
+    // ===================== Gemini bilan suhbat =====================
+
+    private void talk(String key) {
+        if (!running || session != null) return;
+        boolean always = prefs().getBoolean(KEY_ALWAYS, false);
+        resume = always;
+        userLine = "";
+        jarvisLine = "";
+        afterTalk = null;
+        state = "Ulanyapman...";
+        orb.show();
+        orb.text("Eshitaman...");
+        session = new GeminiSession(this, key, prefs().getString(KEY_VOICE, VOICES[0]), always ? 0 : IDLE_MS, new GeminiSession.Host() {
+            @Override public void onReady() { state = "Suhbat ochiq, gapiravering"; }
+            @Override public void onUserText(String s) {
+                if (!jarvisLine.isEmpty()) { userLine = ""; jarvisLine = ""; }
+                userLine += s;
+                lastHeard = "«" + userLine.trim() + "»";
+                orb.text(userLine.trim());
+            }
+            @Override public void onJarvisText(String s) {
+                jarvisLine += s;
+                state = jarvisLine.trim();
+                orb.text(jarvisLine.trim());
+            }
+            @Override public JSONObject onTool(String name, JSONObject args) throws JSONException {
+                Actions.Result r = actions.tool(name, args);
+                JSONObject out = new JSONObject().put("result", r.say);
+                if (r.intent == null) return out;
+                if (!Settings.canDrawOverlays(JarvisService.this))
+                    return out.put("result", "Bajarilmadi: boshqa ilovalar ustida ochish ruxsati berilmagan.");
+                if (Intent.ACTION_CALL.equals(r.intent.getAction())) {
+                    final Intent call = r.intent;
+                    afterTalk = call;
+                    ui.postDelayed(() -> { if (afterTalk == call) runAfterTalk(); }, 7000);
+                } else {
+                    try { launch(r.intent); }
+                    catch (Exception e) { return out.put("result", "Bajarilmadi: ochilmadi."); }
+                }
+                return out;
+            }
+            @Override public void onQuiet() { runAfterTalk(); }
+            @Override public void onEnd(GeminiSession.End why, String msg) { talkEnded(why, msg); }
+        });
+        session.start();
+    }
+
+    private void launch(Intent i) { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+
+    private void runAfterTalk() {
+        Intent i = afterTalk;
+        afterTalk = null;
+        if (i == null) return;
+        try { launch(i); } catch (Exception e) { state = "Ochilmadi: " + e.getMessage(); }
+    }
+
+    private void talkEnded(GeminiSession.End why, String msg) {
+        session = null;
+        afterTalk = null;
+        orb.hide();
+        if (why == GeminiSession.End.ASLEEP || why == GeminiSession.End.ERROR) resume = false;
+        if (!running) return;
+        ui.postDelayed(() -> {
+            if (!running || session != null) return;
+            startWake();
+            if (msg != null) state = msg + " («Hey Jarvis» bilan qayta urining)";
+        }, 400);
     }
 
     private void startRecognizer() {

@@ -22,6 +22,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -95,7 +96,47 @@ public class MainActivity extends Activity {
         sens.setPadding(0, dp(12), 0, dp(12));
         sens.setOnClickListener(v -> nextSensitivity());
         root.addView(sens);
-        root.addView(text("Yoqilgach, «Hey Jarvis» deng, signalni kutib buyruqni ayting. Ilova yopiq bo'lsa ham eshitadi.", 14, false, Color.DKGRAY));
+        root.addView(text("Yoqilgach, «Hey Jarvis» deng va gapiravering. Tugatish uchun «uxla» deng yoki ekrandagi sharni bosing.", 14, false, Color.DKGRAY));
+
+        root.addView(section("Gemini (Jarvisning miyasi va ovozi)"));
+        SharedPreferences sp = getSharedPreferences(Actions.PREFS, MODE_PRIVATE);
+        TextView keyState = text("", 14, false, Color.DKGRAY);
+        Runnable showKey = () -> keyState.setText(sp.getString(JarvisService.KEY_GEMINI, "").isEmpty()
+                ? "Kalit kiritilmagan. Kalitsiz oddiy ovoz ishlaydi." : "Kalit saqlangan ✓");
+        showKey.run();
+        root.addView(keyState);
+        Button getKey = button("1. Bepul kalit olish (AI Studio)");
+        getKey.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))));
+        root.addView(getKey);
+        EditText key = edit("2. Kalitni shu yerga qo'ying", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        root.addView(key);
+        Button saveKey = button("3. Kalitni saqlash");
+        saveKey.setOnClickListener(v -> {
+            String k = key.getText().toString().replaceAll("\\s", "");
+            if (k.isEmpty()) { toast("Kalitni qo'ying"); return; }
+            sp.edit().putString(JarvisService.KEY_GEMINI, k).apply();
+            key.setText("");
+            showKey.run();
+            toast("Saqlandi");
+        });
+        root.addView(saveKey);
+        Button voice = button("");
+        Runnable showVoice = () -> voice.setText("Ovoz: " + sp.getString(JarvisService.KEY_VOICE, JarvisService.VOICES[0]) + " (almashtirish)");
+        showVoice.run();
+        voice.setOnClickListener(v -> {
+            int i = Arrays.asList(JarvisService.VOICES).indexOf(sp.getString(JarvisService.KEY_VOICE, JarvisService.VOICES[0]));
+            sp.edit().putString(JarvisService.KEY_VOICE, JarvisService.VOICES[(i + 1) % JarvisService.VOICES.length]).apply();
+            showVoice.run();
+        });
+        root.addView(voice);
+        Switch always = new Switch(this);
+        always.setText("Doim eshitsin (suhbat o'zi yopilmaydi)");
+        always.setTextSize(16);
+        always.setPadding(0, dp(16), 0, dp(4));
+        always.setChecked(sp.getBoolean(JarvisService.KEY_ALWAYS, false));
+        always.setOnCheckedChangeListener((v, on) -> sp.edit().putBoolean(JarvisService.KEY_ALWAYS, on).apply());
+        root.addView(always);
+        root.addView(text("O'chiq bo'lsa: suhbat 5 daqiqa jimlikdan keyin yopiladi. Yoniq bo'lsa: yoningizdagi barcha gaplar Google'ga uzatiladi va batareya tezroq tugaydi. O'zgarish keyingi suhbatdan ishlaydi.", 13, false, Color.GRAY));
 
         root.addView(section("Masalan:"));
         root.addView(text("• «Onamga telefon qil»\n• «Dadamga qo'ng'iroq qil»\n• «YouTube'dan Shoxrux qo'shig'ini qo'y»\n• «Musiqa qo'y»\n• «Telegramga kir»\n• «Instagramni och»\n• «Soat necha?»\n• «Fonarni yoq»\n• «Jarvis, uxla» (o'chadi)", 15, false, Color.DKGRAY));

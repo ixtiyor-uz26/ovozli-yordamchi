@@ -9,6 +9,8 @@ O'zbekcha ovozli buyruqlar bilan telefonni boshqarish:
 
 **Jarvis rejimi:** yoqilsa, ilova fonda «Hey Jarvis»ni kutadi, keyin buyruqni bajaradi. «Hey Jarvis»ni tanish telefonning o'zida ishlaydi; buyruqni matnga Google ovoz xizmati aylantiradi.
 
+**Gemini:** ilovaga Google AI Studio kaliti kiritilsa, Jarvis Gemini Live orqali uzluksiz suhbat quradi. Kalit faqat telefonda saqlanadi.
+
 Chaqiruv modellari: [openWakeWord](https://github.com/dscripka/openWakeWord) (CC BY-NC-SA 4.0, notijorat foydalanish uchun).
 
 ## APK ni yuklab olish
