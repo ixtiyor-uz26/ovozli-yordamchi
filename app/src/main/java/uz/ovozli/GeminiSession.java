@@ -50,8 +50,8 @@ class GeminiSession {
     private static final String URL =
             "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
     /** Birinchisi ulanmasa, keyingisi sinaladi. */
-    private static final String[] MODELS = {"gemini-4-live", "gemini-4-live", "gemini-4-live", "gemini-3.8-live"};
-    private static final boolean[] SEARCH = {true, false, false, false};
+    private static final String[] MODELS = {"gemini-4-live", "gemini-4-live", "gemini-4-live", "gemini-3.8-live", "gemini-3.1-flash-live-preview"};
+    private static final boolean[] SEARCH = {true, false, false, false, false};
     private static final int IN_RATE = 16000, OUT_RATE = 24000, CHUNK = 1600; // 100 ms
 
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
@@ -87,7 +87,13 @@ class GeminiSession {
         host = h;
     }
 
+    private android.content.SharedPreferences prefs() { return ctx.getSharedPreferences(Actions.PREFS, Context.MODE_PRIVATE); }
+
+    private static long today() { return System.currentTimeMillis() / 86_400_000L; }
+
     void start() {
+        // Bugun ishlagan variantdan boshlaymiz, ertasiga hammasi qaytadan sinaladi
+        variant = prefs().getLong("variant_day", 0) == today() ? prefs().getInt("variant", 0) : 0;
         new Thread(this::micLoop, "gemini-mic").start();
         new Thread(this::playLoop, "gemini-play").start();
         connect();
@@ -130,6 +136,8 @@ class GeminiSession {
         });
     }
 
+    private void saveVariant() { prefs().edit().putInt("variant", variant).putLong("variant_day", today()).apply(); }
+
     private JSONObject setup() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (InputStream in = ctx.getAssets().open("gemini_setup.json")) {
@@ -153,11 +161,20 @@ class GeminiSession {
         ready = false;
         String low = why.toLowerCase();
         if (low.contains("api key") || low.contains("api_key") || low.contains("http 401") || low.contains("http 403")) {
-            finish(End.ERROR, "Gemini kaliti noto'g'ri yoki ruxsati yo'q.");
+            finish(End.ERROR, "Gemini kaliti noto'g'ri yoki ruxsati yo'q. Google javobi: " + why);
             return;
         }
         if (low.contains("quota") || low.contains("exhausted") || low.contains("http 429")) {
-            finish(End.ERROR, "Gemini bepul limiti tugadi. Keyinroq urinib ko'ring.");
+            // Limit har model va qidiruv uchun alohida: keyingi variantni sinaymiz
+            if (variant < MODELS.length - 1) {
+                variant++;
+                handle = null;
+                saveVariant();
+                ui.postDelayed(this::connect, 300);
+                return;
+            }
+            prefs().edit().remove("variant_day").apply();
+            finish(End.ERROR, "Gemini bepul limiti tugadi. Google javobi: " + why);
             return;
         }
         if (low.contains("unable to resolve") || low.contains("failed to connect")) {
@@ -166,9 +183,9 @@ class GeminiSession {
         }
         if (wasReady) failures = 0;
         else if (handle != null) handle = null;          // eski suhbat muddati o'tgan bo'lishi mumkin
-        else if (!everReady && variant < MODELS.length - 1) variant++;
-        if (++failures > 6) { variant = 0; finish(End.ERROR, "Gemini ulanmadi: " + why); return; }
-        ui.postDelayed(this::connect, 300L * failures);
+        else if (!everReady && variant < MODELS.length - 1) { variant++; saveVariant(); }
+        if (++failures > 8) { prefs().edit().remove("variant_day").apply(); finish(End.ERROR, "Gemini ulanmadi: " + why); return; }
+        ui.postDelayed(this::connect, Math.min(1500L, 300L * failures));
     }
 
     // ===================== Kelgan xabarlar =====================
