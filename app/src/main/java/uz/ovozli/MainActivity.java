@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
     private LinearLayout peopleBox;
     private Actions actions;
     private Button jarvis;
-    private TextView sens, voiceState, screenState;
+    private TextView sens, voiceState;
     private Button enroll;
     private boolean jarvisWasOn = false;
     private final Runnable tick = this::refresh;
@@ -160,17 +160,10 @@ public class MainActivity extends Activity {
         root.addView(onlyMe);
 
         root.addView(section("Ekranni ko'rish"));
-        screenState = text("", 14, false, Color.DKGRAY);
-        root.addView(screenState);
-        Button screen = button("Ruxsatni yoqish yoki o'chirish");
-        screen.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setMessage("Jarvis ekranni faqat siz so'raganda o'qiydi. O'qilgan yozuv, jumladan yozishmalar, javob uchun Google Gemini'ga yuboriladi. Bank, to'lov va parol ilovalari o'qilmaydi.\n\nKeyingi oynada «O'rnatilgan ilovalar» ichidan «Ovozli yordamchi»ni topib yoqing.")
-                .setPositiveButton("Davom etish", (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
-                .setNegativeButton("Bekor", null).show());
-        root.addView(screen);
+        root.addView(text("Suhbatda «Ekranga qara» deng va Android so'raganda ruxsat bering. Har so'raganingizda bitta rasm olinib, Google Gemini'ga yuboriladi. Suhbat tugagach ruxsat ham tugaydi. Bank yoki parol ochiq turganda foydalanmang.", 14, false, Color.DKGRAY));
 
         root.addView(section("Masalan:"));
-        root.addView(text("• «Onamga telefon qil»\n• «Dadamga qo'ng'iroq qil»\n• «YouTube'dan Shoxrux qo'shig'ini qo'y»\n• «Musiqa qo'y»\n• «Telegramga kir»\n• «Instagramni och»\n• «Soat necha?»\n• «Fonarni yoq»\n• «Jarvis, uxla» (o'chadi)", 15, false, Color.DKGRAY));
+        root.addView(text("• «Onamga telefon qil»\n• «Dadamga qo'ng'iroq qil»\n• «YouTube'dan Shoxrux qo'shig'ini qo'y»\n• «Musiqa qo'y»\n• «Telegramga kir»\n• «Instagramni och»\n• «Soat necha?»\n• «Fonarni yoq»\n• «Ekranga qara, bu nima?»\n• «Jarvis, uxla» (o'chadi)", 15, false, Color.DKGRAY));
 
         root.addView(section("Yaqinlarim (tez qo'ng'iroq uchun)"));
         root.addView(text("Nom va raqam qo'shing. «Onam» deb saqlasangiz, «onamga», «oyimga» desangiz ham tushunadi. O'chirish uchun ustiga bosib turing.", 13, false, Color.GRAY));
@@ -282,7 +275,6 @@ public class MainActivity extends Activity {
         String level = t < 0.4f ? "yuqori" : t > 0.6f ? "past" : "o'rta";
         sens.setText("Sezgirlik: " + level + " (o'zgartirish uchun bosing)"
                 + (on ? "\nOxirgi eshitilgani: " + Math.round(JarvisService.lastScore * 100) + "%, kerak: " + Math.round(t * 100) + "%" : ""));
-        screenState.setText(ScreenService.isOn() ? "Yoqilgan ✓ «Ekranda nima yozilgan?» deb so'rang." : "O'chiq. Jarvis ekranni ko'rmaydi.");
         boolean known = !getSharedPreferences(Actions.PREFS, MODE_PRIVATE).getString(SpeakerId.KEY_PRINT, "").isEmpty();
         voiceState.setText(!known ? "Ovozingiz hali o'rgatilmagan, hozir hammaga javob beradi."
                 : "Ovozingiz saqlangan ✓" + (SpeakerId.lastScore >= 0 ? "  Oxirgi o'xshashlik: " + Math.round(SpeakerId.lastScore * 100) + "% (kerak: 38%)" : ""));

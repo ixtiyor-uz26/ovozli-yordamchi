@@ -57,8 +57,8 @@ public class JarvisService extends Service {
     private boolean busy = false;
     private GeminiSession session;
     private Orb orb;
+    private ScreenEye eye;
     private Intent afterTalk;               // Jarvis gapirib bo'lgach ochiladi (qo'ng'iroq)
-    private int userTurn = 0;               // foydalanuvchi necha marta gapirgani (tasdiqlash uchun)
     private String userLine = "", jarvisLine = "";
     private volatile boolean resume = false; // "Doim eshitsin": qo'ng'iroq yoki musiqadan keyin o'zi qaytadi
     private final Runnable watchdog = () -> { dropRecognizer(); reply("Eshitmadim.", null); };
@@ -82,9 +82,7 @@ public class JarvisService extends Service {
         }
         if (!running) {
             try {
-                if (Build.VERSION.SDK_INT >= 30)
-                    startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-                else startForeground(1, notification());
+                foreground(false);
             } catch (Exception e) {
                 state = "Fon rejimi yoqilmadi: " + e.getMessage();
                 stopSelf();
@@ -100,6 +98,7 @@ public class JarvisService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        closeEye();
         wakeOn = false;
         state = "";
         ui.removeCallbacksAndMessages(null);
@@ -107,6 +106,20 @@ public class JarvisService extends Service {
         orb.hide();
         dropRecognizer();
         super.onDestroy();
+    }
+
+    private void foreground(boolean screen) {
+        if (Build.VERSION.SDK_INT >= 30)
+            startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    | (screen ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0));
+        else startForeground(1, notification());
+    }
+
+    private void closeEye() {
+        if (eye == null) return;
+        eye.close();
+        eye = null;
+        if (running) try { foreground(false); } catch (Exception ignored) { }
     }
 
     private Notification notification() {
@@ -238,7 +251,6 @@ public class JarvisService extends Service {
         session = new GeminiSession(this, key, prefs().getString(KEY_VOICE, VOICES[0]), always ? 0 : IDLE_MS, new GeminiSession.Host() {
             @Override public void onReady() { state = "Suhbat ochiq, gapiravering"; }
             @Override public void onUserText(String s) {
-                if (!jarvisLine.isEmpty() || userLine.isEmpty()) userTurn++;
                 if (!jarvisLine.isEmpty()) { userLine = ""; jarvisLine = ""; }
                 userLine += s;
                 lastHeard = "«" + userLine.trim() + "»";
@@ -250,8 +262,7 @@ public class JarvisService extends Service {
                 orb.text(jarvisLine.trim());
             }
             @Override public JSONObject onTool(String name, JSONObject args) throws JSONException {
-                if (name.equals("read_screen")) orb.text("Ekranni o'qiyapman...");
-                Actions.Result r = actions.tool(name, args, userTurn);
+                Actions.Result r = actions.tool(name, args);
                 JSONObject out = new JSONObject().put("result", r.say);
                 if (r.intent == null) return out;
                 if (!Settings.canDrawOverlays(JarvisService.this))
@@ -265,6 +276,15 @@ public class JarvisService extends Service {
                     catch (Exception e) { return out.put("result", "Bajarilmadi: ochilmadi."); }
                 }
                 return out;
+            }
+            @Override public void onLook(ScreenEye.Got got) {
+                if (!Settings.canDrawOverlays(JarvisService.this)) { got.on(null, "Bajarilmadi: boshqa ilovalar ustida ochish ruxsati berilmagan."); return; }
+                if (eye == null) eye = new ScreenEye(JarvisService.this, () -> foreground(true));
+                orb.hide();                      // shar rasmga tushmasin
+                eye.look((jpeg, error) -> {
+                    if (session != null) { orb.show(); orb.text(jpeg != null ? "Ekranga qarayapman..." : "Ekranni ko'ra olmadim"); }
+                    got.on(jpeg, error);
+                });
             }
             @Override public void onStranger() { orb.text("Bu sizning ovozingiz emas"); }
             @Override public void onQuiet() { runAfterTalk(); }
@@ -285,6 +305,7 @@ public class JarvisService extends Service {
     private void talkEnded(GeminiSession.End why, String msg) {
         session = null;
         afterTalk = null;
+        closeEye();
         orb.hide();
         if (why == GeminiSession.End.ASLEEP || why == GeminiSession.End.ERROR) resume = false;
         if (!running) return;

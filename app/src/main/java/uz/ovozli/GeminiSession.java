@@ -42,6 +42,7 @@ class GeminiSession {
         void onUserText(String s);
         void onJarvisText(String s);
         JSONObject onTool(String name, JSONObject args) throws JSONException;
+        void onLook(ScreenEye.Got got);   // ekran rasmini so'raydi
         void onStranger();            // begona ovoz eshitildi, uzatilmadi
         void onQuiet();               // Jarvis gapirib bo'ldi
         void onEnd(End why, String message);
@@ -246,6 +247,7 @@ class GeminiSession {
                     JSONObject f = calls.getJSONObject(i);
                     String name = f.getString("name");
                     JSONObject args = f.optJSONObject("args"), r;
+                    if (name.equals("look_at_screen")) { look(w, f.optString("id")); continue; }
                     if (name.equals("end_conversation")) {
                         sleepAfterSpeech = true;
                         r = new JSONObject().put("result", "ok");
@@ -256,7 +258,23 @@ class GeminiSession {
                     }
                     res.put(new JSONObject().put("id", f.optString("id")).put("name", name).put("response", r));
                 }
-                w.send(new JSONObject().put("toolResponse", new JSONObject().put("functionResponses", res)).toString());
+                if (res.length() > 0) w.send(new JSONObject().put("toolResponse", new JSONObject().put("functionResponses", res)).toString());
+            } catch (JSONException ignored) { }
+        });
+    }
+
+    /** Avval rasm, keyin funksiya javobi ketadi, shunda Gemini javobni rasmga qarab tuzadi. */
+    private void look(WebSocket w, String id) {
+        host.onLook((jpeg, error) -> {
+            if (!alive || w != ws) return;
+            lastActive = Math.max(lastActive, SystemClock.elapsedRealtime());
+            try {
+                if (jpeg != null) w.send(new JSONObject().put("realtimeInput", new JSONObject().put("video", new JSONObject()
+                        .put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP)).put("mimeType", "image/jpeg"))).toString());
+                String answer = new JSONObject().put("toolResponse", new JSONObject().put("functionResponses", new JSONArray().put(
+                        new JSONObject().put("id", id).put("name", "look_at_screen").put("response", new JSONObject().put("result",
+                                jpeg != null ? "Ekranning hozirgi rasmi yuborildi, shu rasmga qarab javob ber." : error))))).toString();
+                ui.postDelayed(() -> { if (alive && w == ws) w.send(answer); }, jpeg != null ? 400 : 0);
             } catch (JSONException ignored) { }
         });
     }

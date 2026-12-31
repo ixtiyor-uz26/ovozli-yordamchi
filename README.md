@@ -13,7 +13,7 @@ O'zbekcha ovozli buyruqlar bilan telefonni boshqarish:
 
 **Mening ovozim:** ovoz namunasi va tekshiruv faqat telefonda; begona ovoz Gemini'ga uzatilmaydi. Model: 3D-Speaker CAM++ (Apache 2.0), sherpa-onnx orqali. Bu qulaylik uchun, xavfsizlik qulfi emas.
 
-**Ekranni ko'rish:** maxsus imkoniyatlar ruxsati bilan, faqat so'ralganda. Bank/to'lov/parol ilovalari o'qilmaydi, yuborish/o'chirish tasdiqdan keyin.
+**Ekranni ko'rish:** so'ralganda bitta rasm (Android ruxsati har suhbatda), saqlanmaydi.
 
 Chaqiruv modellari: [openWakeWord](https://github.com/dscripka/openWakeWord) (CC BY-NC-SA 4.0, notijorat foydalanish uchun).
 

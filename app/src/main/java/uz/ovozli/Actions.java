@@ -57,7 +57,7 @@ class Actions {
     }
 
     /** Gemini chaqirgan funksiyalar. */
-    Result tool(String name, JSONObject a, int userTurn) {
+    Result tool(String name, JSONObject a) {
         switch (name) {
             case "call_contact": return callTool(a.optString("name"));
             case "call_number": {
@@ -95,11 +95,6 @@ class Actions {
             case "write_telegram":
                 return new Result("Telegram ochildi, kimga yuborishni foydalanuvchi tanlaydi.",
                         new Intent(Intent.ACTION_VIEW, Uri.parse("tg://msg?text=" + Uri.encode(a.optString("text")))));
-            case "read_screen": return new Result(ScreenService.read(), null);
-            case "tap_screen": return new Result(ScreenService.tap(a.optString("label"), userTurn), null);
-            case "type_text": return new Result(ScreenService.type(a.optString("text")), null);
-            case "scroll_screen": return new Result(ScreenService.scroll(!"up".equals(a.optString("direction"))), null);
-            case "go_back": return new Result(ScreenService.back(), null);
             case "go_home":
                 return new Result("Bosh ekran.", new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));
             case "get_time": {
