@@ -128,6 +128,56 @@ public class CommandParser {
         return new Command(Type.UNKNOWN, text, text);
     }
 
+    /** Aytilishi bo'yicha kalit: "Claude Duet", "Klod duet", "cloude duet" bir-biriga yaqin chiqadi. */
+    static String sound(String s) {
+        String t = flat(s).replaceAll("[^a-z0-9]", "");
+        String[][] r = {{"ck", "k"}, {"ch", "4"}, {"sh", "6"}, {"ph", "f"}, {"th", "t"}, {"oo", "u"}, {"ee", "i"}, {"ou", "o"}, {"au", "o"},
+                {"c", "k"}, {"q", "k"}, {"w", "v"}, {"x", "h"}, {"y", "i"}};
+        for (String[] p : r) t = t.replace(p[0], p[1]);
+        t = t.replaceAll("(.)\\1+", "$1");
+        return t.length() > 3 && t.endsWith("e") ? t.substring(0, t.length() - 1) : t;
+    }
+
+    /** 0..1: ikki nom aytilishi qanchalik o'xshash. */
+    static float similar(String a, String b) {
+        String x = sound(a), y = sound(b);
+        if (x.isEmpty() || y.isEmpty()) return 0f;
+        int[] d = new int[y.length() + 1];
+        for (int j = 0; j < d.length; j++) d[j] = j;
+        for (int i = 1; i <= x.length(); i++) {
+            int diag = d[0];
+            d[0] = i;
+            for (int j = 1; j < d.length; j++) {
+                int up = d[j];
+                d[j] = Math.min(Math.min(d[j] + 1, d[j - 1] + 1), diag + (x.charAt(i - 1) == y.charAt(j - 1) ? 0 : 1));
+                diag = up;
+            }
+        }
+        return 1f - (float) d[y.length()] / Math.max(x.length(), y.length());
+    }
+
+    /** Ilova nomi so'ralganiga qanchalik mos: 1 = aynan o'zi. */
+    static float appScore(String want, String label) {
+        String w = flat(want), l = flat(label);
+        if (w.isEmpty() || l.isEmpty()) return 0f;
+        if (w.equals(l)) return 1f;
+        float s = similar(want, label);
+        if (w.length() > 2 && l.startsWith(w + " ")) s = Math.max(s, 0.95f);
+        else if (w.length() > 2 && (" " + l + " ").contains(" " + w + " ")) s = Math.max(s, 0.9f);
+        else if (w.length() > 3 && l.startsWith(w)) s = Math.max(s, 0.85f);
+        else if (l.length() > 3 && w.startsWith(l + " ")) s = Math.max(s, 0.8f);
+        return Math.min(s, 0.99f);
+    }
+
+    /** Aytilgan raqamni tozalaydi: 9 xonali bo'lsa +998 qo'shadi. Yaroqsiz bo'lsa null. */
+    static String phone(String s) {
+        String d = s.replaceAll("\\D", "");
+        if (d.length() == 9) return "+998" + d;
+        if (d.length() == 12 && d.startsWith("998")) return "+" + d;
+        if (s.trim().startsWith("+") && d.length() >= 10 && d.length() <= 15) return "+" + d;
+        return d.length() >= 3 && d.length() <= 5 || d.length() == 7 || d.length() == 11 ? d : null;
+    }
+
     /** Tanilgan variantlardan birinchi tushunarlisini tanlaydi. */
     public static Command best(List<String> results) {
         for (String r : results) {

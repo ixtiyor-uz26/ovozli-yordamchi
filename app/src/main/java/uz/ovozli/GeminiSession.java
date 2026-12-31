@@ -150,6 +150,8 @@ class GeminiSession {
         s.getJSONObject("generationConfig").getJSONObject("speechConfig").getJSONObject("voiceConfig")
                 .getJSONObject("prebuiltVoiceConfig").put("voiceName", variant >= 2 && voice.equals("Koda") ? "Charon" : voice);
         if (!SEARCH[variant]) s.put("tools", new JSONArray().put(s.getJSONArray("tools").getJSONObject(0)));
+        JSONObject sys = s.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(0);
+        sys.put("text", sys.getString("text") + " Telefonda o'rnatilgan ilovalar: " + Actions.appNames(ctx) + ".");
         if (handle != null) s.getJSONObject("sessionResumption").put("handle", handle);
         return s;
     }

@@ -60,6 +60,13 @@ class Actions {
     Result tool(String name, JSONObject a) {
         switch (name) {
             case "call_contact": return callTool(a.optString("name"));
+            case "call_number": {
+                String num = CommandParser.phone(a.optString("number"));
+                if (num == null) return new Result("Bajarilmadi: raqam to'liq emas, qaytadan so'ra.", null);
+                Intent i = dial(num, true);
+                return new Result(Intent.ACTION_CALL.equals(i.getAction()) ? num + " raqamiga qo'ng'iroq hozir boshlanadi."
+                        : "Raqam terildi, yashil tugmani foydalanuvchi bosadi.", i);
+            }
             case "open_app": return openApp(a.optString("name"));
             case "youtube_search": return youtube(a.optString("query"));
             case "flashlight": return torch(a.optBoolean("on"));
@@ -249,46 +256,51 @@ class Actions {
         if (n.startsWith("sozlama") || n.startsWith("nastroy")) return opening(name, new Intent(Settings.ACTION_SETTINGS));
         if (n.startsWith("kamera") || n.startsWith("kamer")) return opening(name, new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA));
 
-        String[][] known = {
-            {"telegram", "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram"},
-            {"youtube", "com.google.android.youtube"}, {"yutub", "com.google.android.youtube"},
-            {"instagram", "com.instagram.android"}, {"instagra", "com.instagram.android"},
-            {"whatsapp", "com.whatsapp"}, {"vatsap", "com.whatsapp"}, {"vatsapp", "com.whatsapp"},
-            {"olx", "uz.olx.android", "com.olx.southasia", "pl.tablica"},
-            {"click", "air.com.ssdsoftwaresolutions.clickuz"}, {"payme", "uz.dida.payme"},
-            {"yandex", "ru.yandex.taxi", "ru.yandex.searchplugin"}, {"taksi", "ru.yandex.taxi"},
-            {"chrome", "com.android.chrome"}, {"brauzer", "com.android.chrome"},
-            {"gmail", "com.google.android.gm"}, {"xarita", "com.google.android.apps.maps"},
-            {"karta", "com.google.android.apps.maps"}, {"tiktok", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill"}
-        };
-        for (String[] k : known) {
-            if (n.startsWith(k[0]) || k[0].startsWith(n)) {
+        PackageManager pm = ctx.getPackageManager();
+        List<ResolveInfo> apps = launchable(ctx);
+        ResolveInfo best = null;
+        float bestScore = 0f;
+        for (ResolveInfo ri : apps) {
+            float s = CommandParser.appScore(name, String.valueOf(ri.loadLabel(pm)));
+            if (s > bestScore) { bestScore = s; best = ri; }
+        }
+        if (bestScore < 0.85f) {
+            // Telefonda boshqacha yozilgan mashhur ilovalar
+            String[][] known = {
+                {"telegram", "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram"},
+                {"yutub", "com.google.android.youtube"}, {"vatsap", "com.whatsapp"}, {"olx", "uz.olx.android", "com.olx.southasia", "pl.tablica"},
+                {"yandex", "ru.yandex.taxi", "ru.yandex.searchplugin"}, {"taksi", "ru.yandex.taxi"}, {"brauzer", "com.android.chrome"},
+                {"xarita", "com.google.android.apps.maps"}, {"karta", "com.google.android.apps.maps"}, {"pochta", "com.google.android.gm"}
+            };
+            for (String[] k : known) {
+                if (!n.startsWith(k[0])) continue;
                 for (int j = 1; j < k.length; j++) {
-                    Intent li = ctx.getPackageManager().getLaunchIntentForPackage(k[j]);
+                    Intent li = pm.getLaunchIntentForPackage(k[j]);
                     if (li != null) return opening(name, li);
                 }
             }
         }
-
-        // Telefondagi barcha ilovalar ichidan nomi bo'yicha qidirish
-        Intent main = new Intent(Intent.ACTION_MAIN);
-        main.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> apps = ctx.getPackageManager().queryIntentActivities(main, 0);
-        ResolveInfo best = null;
-        int bestScore = 0;
-        for (ResolveInfo ri : apps) {
-            String label = CommandParser.flat(String.valueOf(ri.loadLabel(ctx.getPackageManager())));
-            int score = 0;
-            if (label.equals(n)) score = 3;
-            else if (label.startsWith(n) || n.startsWith(label)) score = 2;
-            else if (label.contains(n)) score = 1;
-            if (score > bestScore) { bestScore = score; best = ri; }
+        if (best != null && bestScore >= 0.7f) {
+            Intent li = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(best.activityInfo.packageName, best.activityInfo.name);
+            return opening(String.valueOf(best.loadLabel(pm)), li);
         }
-        if (best != null) {
-            Intent li = ctx.getPackageManager().getLaunchIntentForPackage(best.activityInfo.packageName);
-            if (li != null) return opening(name, li);
-        }
+        if (best != null && bestScore >= 0.45f)
+            return new Result(name + " topilmadi. Eng o'xshashi: " + best.loadLabel(pm) + ". Shumi deb so'ra.", null);
         return new Result(name + " ilovasi topilmadi.", null);
+    }
+
+    private static List<ResolveInfo> launchable(Context c) {
+        return c.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
+    }
+
+    /** O'rnatilgan ilovalar nomlari: Gemini eshitganini shu ro'yxatdan tanlaydi. */
+    static String appNames(Context c) {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>();
+        for (ResolveInfo ri : launchable(c)) names.add(String.valueOf(ri.loadLabel(c.getPackageManager())).replaceAll("[\\s;]+", " ").trim());
+        StringBuilder sb = new StringBuilder();
+        for (String s : names) if (sb.length() < 6000) sb.append(sb.length() > 0 ? "; " : "").append(s);
+        return sb.toString();
     }
 
     private Result opening(String name, Intent i) { return new Result(name + " ochilyapti.", i); }

@@ -1,30 +1,250 @@
 {
   "model": "models/gemini-4-live",
   "generationConfig": {
-    "responseModalities": ["AUDIO"],
-    "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Charon"}}}
+    "responseModalities": [
+      "AUDIO"
+    ],
+    "speechConfig": {
+      "voiceConfig": {
+        "prebuiltVoiceConfig": {
+          "voiceName": "Charon"
+        }
+      }
+    }
   },
-  "systemInstruction": {"role": "user", "parts": [{"text": "Sening isming Jarvis. Sen Android telefondagi shaxsiy ovozli yordamchisan. Foydalanuvchi o'zbek tilida gapiradi. HAR DOIM faqat o'zbek tilida, Toshkentcha tabiiy va ravon talaffuzda, xotirjam erkak ohangida javob ber. Javoblar juda qisqa bo'lsin: odatda bir gap. Telefonda biror ish qilish kerak bo'lsa, albatta tegishli funksiyani chaqir va natijasini kutib, nima bo'lganini qisqa ayt. Funksiya muvaffaqiyatli bo'lmagan bo'lsa, bajarildi deb aytma. Qo'ng'iroqda funksiya bir nechta odam qaytarsa, qaysi biri ekanini so'ra va to'liq ismi bilan qayta chaqir. Vaqtni bilish uchun get_time funksiyasini ishlat. Suhbat davom etadi, har javobdan keyin 'yana yordam kerakmi' deb so'rama. Atrofdagi boshqa odamlarning gapi yoki shovqin senga qaratilmagan bo'lsa, jim tur. Foydalanuvchi 'uxla', 'bo'ldi, rahmat' yoki 'to'xta' desa, qisqa xayrlashib end_conversation funksiyasini chaqir. Imkoniyating yo'q ishni ochiq ayt."}]},
+  "systemInstruction": {
+    "role": "user",
+    "parts": [
+      {
+        "text": "Sening isming Jarvis. Sen Android telefondagi shaxsiy ovozli yordamchisan. Foydalanuvchi o'zbek tilida gapiradi. HAR DOIM faqat o'zbek tilida, Toshkentcha tabiiy va ravon talaffuzda, xotirjam erkak ohangida javob ber. Javoblar juda qisqa bo'lsin: odatda bir gap. Telefonda biror ish qilish kerak bo'lsa, albatta tegishli funksiyani chaqir va natijasini kutib, nima bo'lganini qisqa ayt. Funksiya muvaffaqiyatli bo'lmagan bo'lsa, bajarildi deb aytma. Qo'ng'iroqda funksiya bir nechta odam qaytarsa, qaysi biri ekanini so'ra va to'liq ismi bilan qayta chaqir. Vaqtni bilish uchun get_time funksiyasini ishlat. Suhbat davom etadi, har javobdan keyin 'yana yordam kerakmi' deb so'rama. Atrofdagi boshqa odamlarning gapi yoki shovqin senga qaratilmagan bo'lsa, jim tur. Foydalanuvchi 'uxla', 'bo'ldi, rahmat' yoki 'to'xta' desa, qisqa xayrlashib end_conversation funksiyasini chaqir. Imkoniyating yo'q ishni ochiq ayt. Ilova ochishda foydalanuvchi aytgan nomni quyidagi o'rnatilgan ilovalar ro'yxati bilan solishtir va open_app'ga ro'yxatdagi eng yaqin nomni aynan yozilganidek ber. Ilova nomlari inglizcha yoki ruscha bo'lib, o'zbekcha talaffuzda aytilishi mumkin: 'klod duet' bu Claude Duet. 'Aka' kabi so'z ro'yxatda ilova nomi bo'lsa, uni murojaat emas, ilova deb tushun. Foydalanuvchi telefon raqamini aytib qo'ng'iroq qilishni so'rasa, raqamni raqamma-raqam qaytarib 'to'g'rimi?' deb so'ra, u tasdiqlagach call_number'ni chaqir."
+      }
+    ]
+  },
   "tools": [
-    {"functionDeclarations": [
-      {"name": "call_contact", "behavior": "BLOCKING", "description": "Telefon kontaktiga qo'ng'iroq qiladi.", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING", "description": "Kontakt ismi, lotin yozuvida, qo'shimchasiz. Masalan: onam, Akmal"}}, "required": ["name"]}},
-      {"name": "open_app", "behavior": "BLOCKING", "description": "Telefondagi ilovani, sozlamalarni yoki kamerani ochadi.", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING", "description": "Ilova nomi, masalan: Telegram, Instagram, sozlamalar, kamera"}}, "required": ["name"]}},
-      {"name": "youtube_search", "behavior": "BLOCKING", "description": "YouTube'da qo'shiq yoki video qidirib, natijalarni ochadi.", "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]}},
-      {"name": "flashlight", "behavior": "BLOCKING", "description": "Fonarni yoqadi yoki o'chiradi.", "parameters": {"type": "OBJECT", "properties": {"on": {"type": "BOOLEAN"}}, "required": ["on"]}},
-      {"name": "set_volume", "behavior": "BLOCKING", "description": "Telefon media ovozi balandligini o'rnatadi.", "parameters": {"type": "OBJECT", "properties": {"percent": {"type": "INTEGER", "description": "0 dan 100 gacha"}}, "required": ["percent"]}},
-      {"name": "set_alarm", "behavior": "BLOCKING", "description": "Budilnik qo'yadi.", "parameters": {"type": "OBJECT", "properties": {"hour": {"type": "INTEGER", "description": "0 dan 23 gacha"}, "minute": {"type": "INTEGER"}, "label": {"type": "STRING"}}, "required": ["hour", "minute"]}},
-      {"name": "set_timer", "behavior": "BLOCKING", "description": "Taymer qo'yadi.", "parameters": {"type": "OBJECT", "properties": {"seconds": {"type": "INTEGER"}}, "required": ["seconds"]}},
-      {"name": "open_map", "behavior": "BLOCKING", "description": "Xaritada manzil yoki joyni ochadi.", "parameters": {"type": "OBJECT", "properties": {"place": {"type": "STRING"}}, "required": ["place"]}},
-      {"name": "write_sms", "behavior": "BLOCKING", "description": "SMS matnini tayyorlab ochadi. Yuborish tugmasini foydalanuvchi o'zi bosadi.", "parameters": {"type": "OBJECT", "properties": {"name": {"type": "STRING", "description": "Kontakt ismi"}, "text": {"type": "STRING"}}, "required": ["name", "text"]}},
-      {"name": "write_telegram", "behavior": "BLOCKING", "description": "Telegram xabari matnini tayyorlab ochadi. Kimga yuborishni foydalanuvchi o'zi tanlaydi.", "parameters": {"type": "OBJECT", "properties": {"text": {"type": "STRING"}}, "required": ["text"]}},
-      {"name": "go_home", "behavior": "BLOCKING", "description": "Telefonning bosh ekraniga qaytadi."},
-      {"name": "get_time", "behavior": "BLOCKING", "description": "Hozirgi sana, vaqt va batareya foizini qaytaradi."},
-      {"name": "end_conversation", "behavior": "BLOCKING", "description": "Suhbatni tugatadi, Jarvis yana chaqirilguncha kutadi."}
-    ]},
-    {"googleSearch": {}}
+    {
+      "functionDeclarations": [
+        {
+          "name": "call_contact",
+          "behavior": "BLOCKING",
+          "description": "Telefon kontaktiga qo'ng'iroq qiladi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "name": {
+                "type": "STRING",
+                "description": "Kontakt ismi, lotin yozuvida, qo'shimchasiz. Masalan: onam, Akmal"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        {
+          "name": "call_number",
+          "behavior": "BLOCKING",
+          "description": "Aytilgan telefon raqamiga qo'ng'iroq qiladi. Faqat foydalanuvchi raqamni tasdiqlagach chaqiriladi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "number": {
+                "type": "STRING",
+                "description": "Faqat raqamlar bilan, masalan 901234567 yoki +998901234567"
+              }
+            },
+            "required": [
+              "number"
+            ]
+          }
+        },
+        {
+          "name": "open_app",
+          "behavior": "BLOCKING",
+          "description": "Telefondagi ilovani, sozlamalarni yoki kamerani ochadi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "name": {
+                "type": "STRING",
+                "description": "Ilova nomi, o'rnatilgan ilovalar ro'yxatidagidek aynan; yoki: sozlamalar, kamera"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        {
+          "name": "youtube_search",
+          "behavior": "BLOCKING",
+          "description": "YouTube'da qo'shiq yoki video qidirib, natijalarni ochadi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "query": {
+                "type": "STRING"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          }
+        },
+        {
+          "name": "flashlight",
+          "behavior": "BLOCKING",
+          "description": "Fonarni yoqadi yoki o'chiradi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "on": {
+                "type": "BOOLEAN"
+              }
+            },
+            "required": [
+              "on"
+            ]
+          }
+        },
+        {
+          "name": "set_volume",
+          "behavior": "BLOCKING",
+          "description": "Telefon media ovozi balandligini o'rnatadi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "percent": {
+                "type": "INTEGER",
+                "description": "0 dan 100 gacha"
+              }
+            },
+            "required": [
+              "percent"
+            ]
+          }
+        },
+        {
+          "name": "set_alarm",
+          "behavior": "BLOCKING",
+          "description": "Budilnik qo'yadi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "hour": {
+                "type": "INTEGER",
+                "description": "0 dan 23 gacha"
+              },
+              "minute": {
+                "type": "INTEGER"
+              },
+              "label": {
+                "type": "STRING"
+              }
+            },
+            "required": [
+              "hour",
+              "minute"
+            ]
+          }
+        },
+        {
+          "name": "set_timer",
+          "behavior": "BLOCKING",
+          "description": "Taymer qo'yadi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "seconds": {
+                "type": "INTEGER"
+              }
+            },
+            "required": [
+              "seconds"
+            ]
+          }
+        },
+        {
+          "name": "open_map",
+          "behavior": "BLOCKING",
+          "description": "Xaritada manzil yoki joyni ochadi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "place": {
+                "type": "STRING"
+              }
+            },
+            "required": [
+              "place"
+            ]
+          }
+        },
+        {
+          "name": "write_sms",
+          "behavior": "BLOCKING",
+          "description": "SMS matnini tayyorlab ochadi. Yuborish tugmasini foydalanuvchi o'zi bosadi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "name": {
+                "type": "STRING",
+                "description": "Kontakt ismi"
+              },
+              "text": {
+                "type": "STRING"
+              }
+            },
+            "required": [
+              "name",
+              "text"
+            ]
+          }
+        },
+        {
+          "name": "write_telegram",
+          "behavior": "BLOCKING",
+          "description": "Telegram xabari matnini tayyorlab ochadi. Kimga yuborishni foydalanuvchi o'zi tanlaydi.",
+          "parameters": {
+            "type": "OBJECT",
+            "properties": {
+              "text": {
+                "type": "STRING"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          }
+        },
+        {
+          "name": "go_home",
+          "behavior": "BLOCKING",
+          "description": "Telefonning bosh ekraniga qaytadi."
+        },
+        {
+          "name": "get_time",
+          "behavior": "BLOCKING",
+          "description": "Hozirgi sana, vaqt va batareya foizini qaytaradi."
+        },
+        {
+          "name": "end_conversation",
+          "behavior": "BLOCKING",
+          "description": "Suhbatni tugatadi, Jarvis yana chaqirilguncha kutadi."
+        }
+      ]
+    },
+    {
+      "googleSearch": {}
+    }
   ],
-  "realtimeInputConfig": {"automaticActivityDetection": {"silenceDurationMs": 700}},
-  "contextWindowCompression": {"slidingWindow": {}},
+  "realtimeInputConfig": {
+    "automaticActivityDetection": {
+      "silenceDurationMs": 700
+    }
+  },
+  "contextWindowCompression": {
+    "slidingWindow": {}
+  },
   "sessionResumption": {},
   "inputAudioTranscription": {},
   "outputAudioTranscription": {}
