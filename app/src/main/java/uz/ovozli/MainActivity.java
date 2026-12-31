@@ -10,6 +10,9 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -43,7 +46,8 @@ public class MainActivity extends Activity {
     private LinearLayout peopleBox;
     private Actions actions;
     private Button jarvis;
-    private TextView sens;
+    private TextView sens, voiceState;
+    private Button enroll;
     private boolean jarvisWasOn = false;
     private final Runnable tick = this::refresh;
 
@@ -102,7 +106,7 @@ public class MainActivity extends Activity {
         SharedPreferences sp = getSharedPreferences(Actions.PREFS, MODE_PRIVATE);
         TextView keyState = text("", 14, false, Color.DKGRAY);
         Runnable showKey = () -> keyState.setText(sp.getString(JarvisService.KEY_GEMINI, "").isEmpty()
-                ? "Kalit kiritilmagan. Kalitsiz oddiy ovoz ishlaydi." : "Kalit saqlangan ✓");
+                ? "Kalit kiritilmagan. Kalitsiz Jarvis gapirmaydi, faqat yozib javob beradi." : "Kalit saqlangan ✓");
         showKey.run();
         root.addView(keyState);
         Button getKey = button("1. Bepul kalit olish (AI Studio)");
@@ -137,6 +141,23 @@ public class MainActivity extends Activity {
         always.setOnCheckedChangeListener((v, on) -> sp.edit().putBoolean(JarvisService.KEY_ALWAYS, on).apply());
         root.addView(always);
         root.addView(text("O'chiq bo'lsa: suhbat 5 daqiqa jimlikdan keyin yopiladi. Yoniq bo'lsa: yoningizdagi barcha gaplar Google'ga uzatiladi va batareya tezroq tugaydi. O'zgarish keyingi suhbatdan ishlaydi.", 13, false, Color.GRAY));
+
+        root.addView(section("Mening ovozim"));
+        voiceState = text("", 14, false, Color.DKGRAY);
+        root.addView(voiceState);
+        enroll = button("Ovozimni o'rgatish (20 soniya)");
+        enroll.setOnClickListener(v -> enrollDialog());
+        root.addView(enroll);
+        Switch onlyMe = new Switch(this);
+        onlyMe.setText("Faqat mening ovozimga javob bersin");
+        onlyMe.setTextSize(16);
+        onlyMe.setPadding(0, dp(16), 0, dp(4));
+        onlyMe.setChecked(sp.getBoolean(SpeakerId.KEY_ONLY_ME, true));
+        onlyMe.setOnCheckedChangeListener((v, on) -> {
+            sp.edit().putBoolean(SpeakerId.KEY_ONLY_ME, on).apply();
+            restartNote();
+        });
+        root.addView(onlyMe);
 
         root.addView(section("Masalan:"));
         root.addView(text("• «Onamga telefon qil»\n• «Dadamga qo'ng'iroq qil»\n• «YouTube'dan Shoxrux qo'shig'ini qo'y»\n• «Musiqa qo'y»\n• «Telegramga kir»\n• «Instagramni och»\n• «Soat necha?»\n• «Fonarni yoq»\n• «Jarvis, uxla» (o'chadi)", 15, false, Color.DKGRAY));
@@ -251,8 +272,72 @@ public class MainActivity extends Activity {
         String level = t < 0.4f ? "yuqori" : t > 0.6f ? "past" : "o'rta";
         sens.setText("Sezgirlik: " + level + " (o'zgartirish uchun bosing)"
                 + (on ? "\nOxirgi eshitilgani: " + Math.round(JarvisService.lastScore * 100) + "%, kerak: " + Math.round(t * 100) + "%" : ""));
+        boolean known = !getSharedPreferences(Actions.PREFS, MODE_PRIVATE).getString(SpeakerId.KEY_PRINT, "").isEmpty();
+        voiceState.setText(!known ? "Ovozingiz hali o'rgatilmagan, hozir hammaga javob beradi."
+                : "Ovozingiz saqlangan ✓" + (SpeakerId.lastScore >= 0 ? "  Oxirgi o'xshashlik: " + Math.round(SpeakerId.lastScore * 100) + "% (kerak: 38%)" : ""));
         jarvis.removeCallbacks(tick);
         jarvis.postDelayed(tick, 400);
+    }
+
+    // ===================== Ovozni o'rgatish =====================
+
+    private static final String ENROLL_TEXT = "Hey Jarvis. Hey Jarvis. Mening ismim Ixtiyor, bu mening ovozim. "
+            + "Bugun mijozlarga uchta kvartira ko'rsataman, keyin uyga qaytaman.\n\n"
+            + "ENDI PASTROQ OVOZDA:\nHey Jarvis. Telegramni och va onamga telefon qil. "
+            + "Ertaga soat sakkizga budilnik qo'y, keyin menga ob-havoni aytib ber.";
+
+    private void restartNote() { if (JarvisService.running) toast("Jarvisni o'chirib, qayta yoqing"); }
+
+    private void enrollDialog() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { askPerms(); return; }
+        stopService(new Intent(this, JarvisService.class));
+        new AlertDialog.Builder(this).setTitle("Boshlash bosilgach, ovoz chiqarib o'qing")
+                .setMessage(ENROLL_TEXT)
+                .setPositiveButton("Boshlash", (d, w) -> record())
+                .setNegativeButton("Bekor", null).show();
+    }
+
+    private void record() {
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("O'qing...").setMessage(ENROLL_TEXT).setCancelable(false).show();
+        new Thread(() -> {
+            String err = null;
+            AudioRecord rec = null;
+            try {
+                Thread.sleep(500);
+                rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, 64000);
+                rec.startRecording();
+                List<short[]> all = new ArrayList<>();
+                for (int i = 0; i < 200; i++) {
+                    short[] c = new short[1600];
+                    int got = 0;
+                    while (got < c.length) {
+                        int n = rec.read(c, got, c.length - got);
+                        if (n <= 0) throw new Exception("Mikrofon ishlamadi.");
+                        got += n;
+                    }
+                    all.add(c);
+                    int left = 20 - i / 10;
+                    if (i % 10 == 0) runOnUiThread(() -> dlg.setTitle("O'qing... " + left));
+                }
+                runOnUiThread(() -> dlg.setTitle("Tekshiryapman..."));
+                String print = SpeakerId.get(this).enroll(all);
+                getSharedPreferences(Actions.PREFS, MODE_PRIVATE).edit().putString(SpeakerId.KEY_PRINT, print).apply();
+            } catch (Exception e) {
+                err = e.getMessage();
+            } finally {
+                if (rec != null) rec.release();
+            }
+            final String msg = err;
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                dlg.dismiss();
+                new AlertDialog.Builder(this)
+                        .setMessage(msg == null ? "Ovozingiz saqlandi. Endi Jarvisni yoqing." : msg)
+                        .setPositiveButton("OK", null).show();
+                refresh();
+            });
+        }, "enroll").start();
     }
 
     private void nextSensitivity() {

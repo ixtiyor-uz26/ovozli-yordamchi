@@ -23,14 +23,12 @@ import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.Locale;
+import java.util.ArrayDeque;
 
 /** Fonda "Hey Jarvis"ni kutadi, keyin buyruqni eshitib bajaradi va ovoz bilan javob beradi. */
 public class JarvisService extends Service {
@@ -53,13 +51,10 @@ public class JarvisService extends Service {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Actions actions;
-    private TextToSpeech tts;
-    private boolean ttsReady = false;
     private SpeechRecognizer recognizer;
     private Thread wakeThread;
     private volatile boolean wakeOn = false;
     private boolean busy = false;
-    private Runnable afterSpeech;
     private GeminiSession session;
     private Orb orb;
     private Intent afterTalk;               // Jarvis gapirib bo'lgach ochiladi (qo'ng'iroq)
@@ -75,18 +70,6 @@ public class JarvisService extends Service {
         super.onCreate();
         actions = new Actions(this);
         orb = new Orb(this, () -> { if (session != null) { session.stop(); talkEnded(GeminiSession.End.ASLEEP, null); } });
-        tts = new TextToSpeech(this, st -> {
-            if (st != TextToSpeech.SUCCESS || tts == null) return;
-            // O'zbekcha ovoz bo'lmasa, eng yaqini turkcha
-            for (String l : new String[]{"uz-UZ", "tr-TR"}) {
-                if (tts.setLanguage(Locale.forLanguageTag(l)) >= TextToSpeech.LANG_AVAILABLE) { ttsReady = true; break; }
-            }
-            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                @Override public void onStart(String id) { }
-                @Override public void onDone(String id) { ui.post(JarvisService.this::speechDone); }
-                @Override public void onError(String id) { ui.post(JarvisService.this::speechDone); }
-            });
-        });
     }
 
     @Override
@@ -122,7 +105,6 @@ public class JarvisService extends Service {
         if (session != null) { session.stop(); session = null; }
         orb.hide();
         dropRecognizer();
-        if (tts != null) { tts.shutdown(); tts = null; }
         super.onDestroy();
     }
 
@@ -164,6 +146,10 @@ public class JarvisService extends Service {
         try (WakeWord ww = new WakeWord(this)) {
             short[] buf = new short[WakeWord.CHUNK];
             int calm = 0;
+            Gain gain = new Gain(80);
+            ArrayDeque<short[]> recent = new ArrayDeque<>();   // oxirgi 1.6 soniya, ovoz egasini tekshirish uchun
+            float[] owner = SpeakerId.owner(this);
+            SpeakerId id = owner == null ? null : SpeakerId.get(this);
             while (wakeOn) {
                 // Telefonda gaplashayotganda mikrofonni bo'shatamiz
                 if (am.getMode() != AudioManager.MODE_NORMAL) {
@@ -174,7 +160,7 @@ public class JarvisService extends Service {
                 if (rec == null) {
                     int min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
                     rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
-                            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 16000));
+                            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 64000));
                     if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
                         rec.release();
                         rec = null;
@@ -199,9 +185,16 @@ public class JarvisService extends Service {
                 // "Doim eshitsin" rejimi: musiqa yoki qo'ng'iroq tugagach suhbat o'zi davom etadi
                 calm = resume && !am.isMusicActive() ? calm + 1 : 0;
                 if (calm > 40) { hit = true; break; }
-                float p = ww.feed(buf);
+                short[] loud = gain.apply(buf);
+                recent.add(loud);
+                if (recent.size() > 20) recent.poll();
+                float p = ww.feed(loud);
                 lastScore = Math.max(p, lastScore * 0.97f);
-                if (p >= threshold()) { hit = true; break; }
+                if (p >= threshold()) {
+                    if (id == null || id.score(owner, VoiceGate.join(recent)) >= VoiceGate.SHORT) { hit = true; break; }
+                    state = "Begona ovoz chaqirdi, javob bermadim";
+                    ww.reset();
+                }
             }
         } catch (Throwable t) {
             state = "Xato: " + t.getMessage();
@@ -270,6 +263,7 @@ public class JarvisService extends Service {
                 }
                 return out;
             }
+            @Override public void onStranger() { orb.text("Bu sizning ovozingiz emas"); }
             @Override public void onQuiet() { runAfterTalk(); }
             @Override public void onEnd(GeminiSession.End why, String msg) { talkEnded(why, msg); }
         });
@@ -357,24 +351,17 @@ public class JarvisService extends Service {
         });
     }
 
-    // ===================== Javob =====================
+    // ===================== Kalitsiz rejim: javob faqat yozuvda =====================
 
-    /** Avval gapiradi, keyin amalni bajaradi, so'ng yana "Hey Jarvis"ni kutadi. */
     private void reply(String text, Runnable then) {
         state = text;
-        final Runnable next = () -> {
+        orb.show();
+        orb.text(text);
+        ui.postDelayed(() -> {
+            orb.hide();
             if (!running) return;
             if (then != null) then.run();
             if (running) ui.postDelayed(() -> { if (running) startWake(); }, 1200);
-        };
-        afterSpeech = next;
-        if (!ttsReady || tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "r") != TextToSpeech.SUCCESS) speechDone();
-        else ui.postDelayed(() -> { if (afterSpeech == next) speechDone(); }, 10000);
-    }
-
-    private void speechDone() {
-        Runnable r = afterSpeech;
-        afterSpeech = null;
-        if (r != null) r.run();
+        }, 1800);
     }
 }

@@ -11,6 +11,8 @@ O'zbekcha ovozli buyruqlar bilan telefonni boshqarish:
 
 **Gemini:** ilovaga Google AI Studio kaliti kiritilsa, Jarvis Gemini Live orqali uzluksiz suhbat quradi. Kalit faqat telefonda saqlanadi.
 
+**Mening ovozim:** ovoz namunasi va tekshiruv faqat telefonda; begona ovoz Gemini'ga uzatilmaydi. Model: 3D-Speaker CAM++ (Apache 2.0), sherpa-onnx orqali. Bu qulaylik uchun, xavfsizlik qulfi emas.
+
 Chaqiruv modellari: [openWakeWord](https://github.com/dscripka/openWakeWord) (CC BY-NC-SA 4.0, notijorat foydalanish uchun).
 
 ## APK ni yuklab olish

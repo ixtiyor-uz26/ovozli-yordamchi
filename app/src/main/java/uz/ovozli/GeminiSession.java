@@ -19,6 +19,8 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -40,6 +42,7 @@ class GeminiSession {
         void onUserText(String s);
         void onJarvisText(String s);
         JSONObject onTool(String name, JSONObject args) throws JSONException;
+        void onStranger();            // begona ovoz eshitildi, uzatilmadi
         void onQuiet();               // Jarvis gapirib bo'ldi
         void onEnd(End why, String message);
     }
@@ -247,13 +250,18 @@ class GeminiSession {
         ArrayDeque<byte[]> early = new ArrayDeque<>();   // ulanguncha aytilgan gap yo'qolmasin
         short[] buf = new short[CHUNK];
         int musicTicks = 0, micFails = 0;
+        Gain gain = new Gain(100);
+        float[] owner = SpeakerId.owner(ctx);
         try {
+            SpeakerId id = owner == null ? null : SpeakerId.get(ctx);
+            VoiceGate gate = owner == null ? null : new VoiceGate(p -> id.score(owner, p));
+            boolean wasDenied = false;
             while (alive) {
                 if (am.getMode() != AudioManager.MODE_NORMAL) { finish(End.CALL, null); return; }
                 if (rec == null) {
                     int min = AudioRecord.getMinBufferSize(IN_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
                     rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, IN_RATE,
-                            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, IN_RATE));
+                            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, IN_RATE * 4));
                     if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
                         rec.release();
                         rec = null;
@@ -291,24 +299,20 @@ class GeminiSession {
                 if (musicTicks > 30) { finish(End.MUSIC, null); return; }
                 if (idleMs > 0 && now - lastActive > idleMs) { finish(End.IDLE, null); return; }
 
-                double sum = 0;
-                byte[] pcm = new byte[CHUNK * 2];
-                for (int i = 0; i < CHUNK; i++) {
-                    short s = own ? 0 : buf[i];
-                    sum += (double) s * s;
-                    pcm[2 * i] = (byte) s;
-                    pcm[2 * i + 1] = (byte) (s >> 8);
+                if (own) java.util.Arrays.fill(buf, (short) 0);
+                short[] loud = own ? buf.clone() : gain.apply(buf);
+                level = Math.min(1f, VoiceGate.rms(loud) / 5000f);
+                List<short[]> send = gate == null || own ? Collections.singletonList(loud) : gate.feed(buf, loud);
+                if (gate != null && gate.denied != wasDenied) {
+                    wasDenied = gate.denied;
+                    if (wasDenied) ui.post(() -> { if (alive) host.onStranger(); });
                 }
-                level = (float) Math.min(1, Math.sqrt(sum / CHUNK) / 4000);
+                for (short[] c : send) early.add(bytes(c));
+                while (early.size() > 100) early.poll();
 
                 WebSocket w = ws;
-                if (!ready || w == null) {
-                    early.add(pcm);
-                    if (early.size() > 100) early.poll();
-                    continue;
-                }
+                if (!ready || w == null) continue;
                 while (!early.isEmpty()) sendAudio(w, early.poll());
-                sendAudio(w, pcm);
             }
         } catch (InterruptedException ignored) {
         } catch (Exception e) {
@@ -316,6 +320,12 @@ class GeminiSession {
         } finally {
             if (rec != null) rec.release();
         }
+    }
+
+    private static byte[] bytes(short[] a) {
+        byte[] b = new byte[a.length * 2];
+        for (int i = 0; i < a.length; i++) { b[2 * i] = (byte) a[i]; b[2 * i + 1] = (byte) (a[i] >> 8); }
+        return b;
     }
 
     private void sendAudio(WebSocket w, byte[] pcm) throws JSONException {
