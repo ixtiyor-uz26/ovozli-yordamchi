@@ -169,6 +169,27 @@ public class CommandParser {
         return Math.min(s, 0.99f);
     }
 
+    /** Yuborish, o'chirish, to'lash kabi qaytarib bo'lmaydigan tugmami. */
+    static boolean risky(String s) {
+        String f = " " + flat(s) + " ";
+        return f.matches(".* (yubor|jonat|send|otprav|delete|remove|udal|ochir|tola|tolov|pay |payment|oplat|kup|buy|order|zakaz|buyurtma|sotib|"
+                + "tasdiq|confirm|podtver|publish|opublik|joylash|post |share|podel|ulash|blok|block|zablok|chiqish|viyti|vixod|logout|log out|sign out|"
+                + "obuna|subscribe|podpis|qabul|accept|prinyat|agree|soglas|rozi|install|ornat|ustanov|allow|razresh|ruxsat|sil |kaldir|transfer|perev|otkaz).*");
+    }
+
+    /** Bank, to'lov, parol ilovalari: ekrani o'qilmaydi. */
+    static boolean privateApp(String pkg, String label) {
+        String s = (pkg + " " + label).toLowerCase(Locale.ROOT) + " " + flat(label);
+        return s.matches("(?s).*(bank|payme|paynet|\\bpay\\b|\\bclick\\b|clickuz|ssdsoftware|uzum|apelsin|anorbank|\\btbc|alif|humans|kapital|hamkor|ipak|\\bsqb|"
+                + "\\bnbu|zoomrad|beepul|\\boson\\b|joyda|octo|davr|asaka|agrobank|trastpay|xazna|wallet|hamyon|koshel|\\bcard|karta m|humo|uzcard|"
+                + "authenticator|password|parol|keepass|bitwarden|lastpass|dashlane|protonpass|binance|bybit|crypto|kripto|metamask|metatrader|exness|visa|mastercard|soliq|myid|oneid).*");
+    }
+
+    /** Karta raqamiga o'xshash 13-19 xonali sonlarni yashiradi. */
+    static String maskCards(String s) {
+        return s.replaceAll("(?<!\\d)\\d(?:[ -]?\\d){12,18}(?!\\d)", "[karta raqami yashirildi]");
+    }
+
     /** Aytilgan raqamni tozalaydi: 9 xonali bo'lsa +998 qo'shadi. Yaroqsiz bo'lsa null. */
     static String phone(String s) {
         String d = s.replaceAll("\\D", "");

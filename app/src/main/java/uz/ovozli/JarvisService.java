@@ -58,6 +58,7 @@ public class JarvisService extends Service {
     private GeminiSession session;
     private Orb orb;
     private Intent afterTalk;               // Jarvis gapirib bo'lgach ochiladi (qo'ng'iroq)
+    private int userTurn = 0;               // foydalanuvchi necha marta gapirgani (tasdiqlash uchun)
     private String userLine = "", jarvisLine = "";
     private volatile boolean resume = false; // "Doim eshitsin": qo'ng'iroq yoki musiqadan keyin o'zi qaytadi
     private final Runnable watchdog = () -> { dropRecognizer(); reply("Eshitmadim.", null); };
@@ -237,6 +238,7 @@ public class JarvisService extends Service {
         session = new GeminiSession(this, key, prefs().getString(KEY_VOICE, VOICES[0]), always ? 0 : IDLE_MS, new GeminiSession.Host() {
             @Override public void onReady() { state = "Suhbat ochiq, gapiravering"; }
             @Override public void onUserText(String s) {
+                if (!jarvisLine.isEmpty() || userLine.isEmpty()) userTurn++;
                 if (!jarvisLine.isEmpty()) { userLine = ""; jarvisLine = ""; }
                 userLine += s;
                 lastHeard = "«" + userLine.trim() + "»";
@@ -248,7 +250,8 @@ public class JarvisService extends Service {
                 orb.text(jarvisLine.trim());
             }
             @Override public JSONObject onTool(String name, JSONObject args) throws JSONException {
-                Actions.Result r = actions.tool(name, args);
+                if (name.equals("read_screen")) orb.text("Ekranni o'qiyapman...");
+                Actions.Result r = actions.tool(name, args, userTurn);
                 JSONObject out = new JSONObject().put("result", r.say);
                 if (r.intent == null) return out;
                 if (!Settings.canDrawOverlays(JarvisService.this))

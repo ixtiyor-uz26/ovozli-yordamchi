@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Ovozli yordamchi</string>
+    <string name="screen_desc">Jarvis siz so\'raganingizda ekrandagi yozuvni o\'qiydi, tugmalarni bosadi va matn yozadi. Ekranni doimiy kuzatmaydi. O\'qilgan yozuv javob berish uchun Google Gemini\'ga yuboriladi. Bank va to\'lov ilovalari o\'qilmaydi.</string>
 </resources>
