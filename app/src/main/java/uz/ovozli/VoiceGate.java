@@ -15,10 +15,13 @@ class VoiceGate {
     private final ArrayDeque<short[]> pre = new ArrayDeque<>();
     private final List<short[]> pending = new ArrayList<>();
     private St st = St.IDLE;
-    private float noise = 60f;
+    private final float[] recent = new float[25];   // oxirgi 2.5 soniya balandligi
+    private int seen = 0;
     private int voiced, silent, tail, sinceOwner = 10000;
+    boolean talking;     // hozir egasi gapiryapti
     boolean denied;      // oxirgi gap begonaniki bo'ldi
 
+    /** j = null: ovoz egasi tekshirilmaydi, faqat gap va shovqin ajratiladi. */
     VoiceGate(Judge j) { judge = j; }
 
     static float rms(short[] a) {
@@ -31,8 +34,12 @@ class VoiceGate {
     List<short[]> feed(short[] raw, short[] loud) {
         List<short[]> out = new ArrayList<>();
         float r = rms(raw);
+        recent[seen++ % recent.length] = r;
+        // Fon shovqini = oxirgi soniyalardagi eng jim lahza; gap orasida doim shunday lahza bo'ladi
+        float noise = Float.MAX_VALUE;
+        for (int i = 0; i < Math.min(seen, recent.length); i++) noise = Math.min(noise, recent[i]);
+        if (seen < 12) noise = Math.min(noise, 60f);
         boolean speech = r > Math.max(noise * 2.2f, 20f);
-        noise = r < noise ? noise * 0.6f + r * 0.4f : Math.min(noise * 1.01f, 3000f);
         sinceOwner++;
         silent = speech ? 0 : silent + 1;
 
@@ -54,11 +61,11 @@ class VoiceGate {
             case PENDING:
                 pending.add(loud);
                 if (speech) voiced++;
-                boolean ended = silent >= 5;
-                if (ended && voiced < 3) { st = St.IDLE; break; }     // taqillash, shovqin
-                if (ended || (speech && (voiced == 10 || voiced == 20))) {
+                boolean ended = silent >= 3;
+                if (ended && voiced < 2) { st = St.IDLE; break; }     // taqillash, shovqin
+                if (judge == null ? ended || voiced >= 3 : ended || (speech && (voiced == 10 || voiced == 20))) {
                     boolean brief = voiced < 10 && sinceOwner < 200;
-                    if (judge.score(join(pending)) >= (brief ? SHORT : STRICT)) {
+                    if (judge == null || judge.score(join(pending)) >= (brief ? SHORT : STRICT)) {
                         out.addAll(pending);
                         pending.clear();
                         denied = false;
@@ -72,14 +79,16 @@ class VoiceGate {
                 }
                 break;
             case OPEN:
-                out.add(loud);
+                // Gap tugashi bilan toza jimlik yuboramiz: Gemini shovqinni gap deb kutib qolmaydi
+                out.add(silent > 2 ? new short[raw.length] : loud);
                 sinceOwner = 0;
-                if (silent >= 8) { st = St.IDLE; tail = 15; }
+                if (silent >= 8) { st = St.IDLE; tail = 10; }
                 break;
             case DENIED:
                 if (silent >= 8) st = St.IDLE;
                 break;
         }
+        talking = st == St.OPEN && silent == 0;
         return out;
     }
 

@@ -274,7 +274,8 @@ public class MainActivity extends Activity {
         float t = getSharedPreferences(Actions.PREFS, MODE_PRIVATE).getFloat(JarvisService.KEY_THRESHOLD, 0.5f);
         String level = t < 0.4f ? "yuqori" : t > 0.6f ? "past" : "o'rta";
         sens.setText("Sezgirlik: " + level + " (o'zgartirish uchun bosing)"
-                + (on ? "\nOxirgi eshitilgani: " + Math.round(JarvisService.lastScore * 100) + "%, kerak: " + Math.round(t * 100) + "%" : ""));
+                + (on ? "\nOxirgi eshitilgani: " + Math.round(JarvisService.lastScore * 100) + "%, kerak: " + Math.round(t * 100) + "%" : "")
+                + (GeminiSession.speed.isEmpty() ? "" : "\n" + GeminiSession.speed));
         boolean known = !getSharedPreferences(Actions.PREFS, MODE_PRIVATE).getString(SpeakerId.KEY_PRINT, "").isEmpty();
         voiceState.setText(!known ? "Ovozingiz hali o'rgatilmagan, hozir hammaga javob beradi."
                 : "Ovozingiz saqlangan ✓" + (SpeakerId.lastScore >= 0 ? "  Oxirgi o'xshashlik: " + Math.round(SpeakerId.lastScore * 100) + "% (kerak: 38%)" : ""));

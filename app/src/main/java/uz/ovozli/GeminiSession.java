@@ -61,6 +61,8 @@ class GeminiSession {
 
     static volatile float level = 0f;      // foydalanuvchi ovozi balandligi 0..1
     static volatile boolean speaking = false;
+    static volatile String speed = "";    // oxirgi javob vaqti va model, ekranda ko'rsatiladi
+    private volatile long lastVoiced = 0;
 
     private final Context ctx;
     private final Host host;
@@ -95,6 +97,8 @@ class GeminiSession {
     void start() {
         // Bugun ishlagan variantdan boshlaymiz, ertasiga hammasi qaytadan sinaladi
         variant = prefs().getLong("variant_day", 0) == today() ? prefs().getInt("variant", 0) : 0;
+        // Sekinroq zaxira modelda qolib ketmaslik uchun 10 daqiqadan keyin asosiy modelga qaytamiz
+        if (variant > 1 && System.currentTimeMillis() - prefs().getLong("variant_at", 0) > 600_000) variant = 1;
         new Thread(this::micLoop, "gemini-mic").start();
         new Thread(this::playLoop, "gemini-play").start();
         connect();
@@ -137,7 +141,7 @@ class GeminiSession {
         });
     }
 
-    private void saveVariant() { prefs().edit().putInt("variant", variant).putLong("variant_day", today()).apply(); }
+    private void saveVariant() { prefs().edit().putInt("variant", variant).putLong("variant_day", today()).putLong("variant_at", System.currentTimeMillis()).apply(); }
 
     private JSONObject setup() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -221,6 +225,10 @@ class GeminiSession {
             byte[] pcm = Base64.decode(d.getString("data"), Base64.DEFAULT);
             long now = SystemClock.elapsedRealtime();
             playUntil = Math.max(now + 150, playUntil) + pcm.length * 1000L / (OUT_RATE * 2);
+            if (quietSent && lastVoiced > 0) {
+                long ms = now - lastVoiced;
+                speed = "Oxirgi javob: " + ms / 1000 + "." + ms % 1000 / 100 + " soniya, model: " + MODELS[variant];
+            }
             quietSent = false;
             lastActive = playUntil;
             play.add(pcm);
@@ -291,7 +299,7 @@ class GeminiSession {
         float[] owner = SpeakerId.owner(ctx);
         try {
             SpeakerId id = owner == null ? null : SpeakerId.get(ctx);
-            VoiceGate gate = owner == null ? null : new VoiceGate(p -> id.score(owner, p));
+            VoiceGate gate = new VoiceGate(owner == null ? null : p -> id.score(owner, p));
             boolean wasDenied = false;
             while (alive) {
                 if (am.getMode() != AudioManager.MODE_NORMAL) { finish(End.CALL, null); return; }
@@ -339,8 +347,9 @@ class GeminiSession {
                 if (own) java.util.Arrays.fill(buf, (short) 0);
                 short[] loud = own ? buf.clone() : gain.apply(buf);
                 level = Math.min(1f, VoiceGate.rms(loud) / 5000f);
-                List<short[]> send = gate == null || own ? Collections.singletonList(loud) : gate.feed(buf, loud);
-                if (gate != null && gate.denied != wasDenied) {
+                List<short[]> send = own ? Collections.singletonList(loud) : gate.feed(buf, loud);
+                if (!own && gate.talking) lastVoiced = now;
+                if (gate.denied != wasDenied) {
                     wasDenied = gate.denied;
                     if (wasDenied) ui.post(() -> { if (alive) host.onStranger(); });
                 }

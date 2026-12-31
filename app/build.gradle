@@ -10,8 +10,8 @@ android {
         applicationId "uz.ovozli"
         minSdk 26
         targetSdk 34
-        versionCode 8
-        versionName "5.1"
+        versionCode 9
+        versionName "5.2"
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
 
